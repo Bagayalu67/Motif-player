@@ -16,7 +16,7 @@
 
 ## 使用说明
 
-1. 从 [GitHub Releases](https://github.com/Bagayalu67/motify/releases) 下载 `Motify Setup 0.23.12.exe`（安装版）或 `Motify 0.23.12.exe`（便携版，双击即用）。
+1. 从 [GitHub Releases](https://github.com/Bagayalu67/motify/releases) 下载 `Motify.Setup.0.23.12.exe`（安装版）或 `Motify.0.23.12.exe`（便携版，双击即用）。
 2. 点击侧栏左上角 **头像** 打开账号与设置菜单，选择 **「登录酷狗概念版」**，在弹窗中任选：**扫码登录**（酷狗概念版 App 扫码）、**验证码登录**（手机号 + 短信验证码）或 **密码登录**（酷狗账号的手机号 / 用户名 / 邮箱 + 密码）。
 3. 登录后即可搜索、播放、同步歌单；**播放歌曲需要登录**（与酷狗官方授权接口要求一致）。
 4. 版权 / VIP 限制的歌曲：如果账号没有对应权益，接口不会返回播放地址，界面会给出提示；
