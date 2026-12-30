@@ -30,7 +30,7 @@
 
 ```powershell
 $env:Path = "D:\nodejs;D:\Git\cmd;" + $env:Path
-cd D:\Motify
+cd D:\Motify\desktop
 
 # 开发预览（Vite + Electron）
 npm run dev
@@ -52,6 +52,8 @@ npm run build
 > 图标源文件为 `build/icon.svg`（红色圆角波形），由 Electron 渲染为 `build/icon.png`（512×512）再生成多尺寸 `build/icon.ico`。
 
 ## 项目结构
+
+应用源码与工程配置均在 `desktop/` 目录下：
 
 ```
 electron/

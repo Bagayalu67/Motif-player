@@ -1,22 +1,23 @@
-# 根目录依赖（server/node_modules 是运行时必需资源，需随源码提交，故只忽略根目录）
-/node_modules/
+# 应用源码与构建产物都在 desktop/ 下
+# 根依赖（desktop/server/node_modules 是运行时必需资源，需随源码提交，故只忽略 desktop/node_modules）
+/desktop/node_modules/
 
 # 构建产物与打包输出
-/dist/
-/release/
-/tsconfig.tsbuildinfo
+/desktop/dist/
+/desktop/release/
 *.tsbuildinfo
 
 # .NET SMTC 助手的构建中间产物（dist/ 为运行所需二进制，随仓库提交）
-/native/smtc-helper/bin/
-/native/smtc-helper/obj/
-/native/smtc-helper/.vs/
+/desktop/native/smtc-helper/bin/
+/desktop/native/smtc-helper/obj/
+/desktop/native/smtc-helper/.vs/
 
 # 临时目录、调试截图、原型与调试输出
 /.tmp-*/
-/shots/
-/preview/
-/gl10.json
+/desktop/.tmp-*/
+/desktop/shots/
+/desktop/preview/
+/desktop/gl10.json
 
 # 本地环境 / 日志 / 系统文件
 .env
