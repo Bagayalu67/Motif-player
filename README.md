@@ -89,7 +89,6 @@ src/
 - **歌词流光点亮（v0.7.0）**：词级时间轴均分到每个字符得到字符起止时间 → 由时间求连续的前沿位置 `x(t)`（单位为字符，词间停顿处停在词边界）→ 每个字按 `(x - 索引) / 2.2` 的 smoothstep 计算亮度 → rAF 每帧只给亮度有变化的字符写内联 `color` / `text-shadow`（当前行关闭 CSS 过渡避免拖尾；切出当前行时清空内联样式，由 CSS 过渡在 0.62s 内把光晕退回灰色）。无逐字时间轴的纯 LRC 会按行时长（或与下一句的间隔估算）同样从左到右扫过。
 - **歌词列布局与断句换行（v0.7.1）**：隐藏探针 `.ly-probe` 用真实字体逐句测出未折行宽度 → 列宽 = 最长一行（上限 `780px × 字号缩放` 与可用宽度）→ `.lyric-list` 以该宽度居中，两侧留白相等。超过列宽的句子由 `wrapLyricText` 处理：标点/空格后（kind 0，奖励）、`Intl.Segmenter('zh-Hans', { granularity: 'word' })` 中文分词边界（kind 1，轻微惩罚，过滤行首/行尾虚词与“是”字判断句拆分，主谓/分句起头提升为 kind 0）、逐字兜底（kind 2，重罚）；取能放下的最少行数 k，再用 DP 在 k 行内最小化「各行宽度偏离目标宽度的平方 + 断点惩罚」，得到均衡且落在断句处的多行；折行用块级 `.ly-row` 渲染，`.ly-row + .ly-row` 的 `margin-top` 与 `.lyric-list` 的 `gap` 使用同一个 `calc(0.8em * var(--ly-gap, 1))`，所以折行行距与句间距完全一致。逐字点亮仍按 `.ly-char` 的 DOM 顺序一一对应，不受折行影响。
 - **登录**：`/captcha/sent` 发送短信验证码 → `/login/cellphone` 手机验证码登录；`/login` 账号密码登录，若返回 `20028` 与 `ssa-code` 则调用 `/get/verify/info` 获取腾讯验证码 `txappid`，在模态窗口完成验证后提交 `/sidedt`（`KGCodeTX|{ticket,randstr,txappid}`）并重试登录；扫码走 `/login/qr/key` → `/login/qr/create` → `/login/qr/check`。
-- **设备指纹**：首次启动生成 guid / mid / webgl 并调用 `/register/dev` 获取 dfid，持久化在 `userData/device.json`。
 
 ## 免责声明
 
