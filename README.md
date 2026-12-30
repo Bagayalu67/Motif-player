@@ -1,4 +1,4 @@
-# Motif（SonifyWin）— Apple Music 深色风格 · 酷狗概念版桌面端（Windows 11）
+# Motify — Apple Music 深色风格 · 酷狗概念版桌面端（Windows 11）
 
 基于 Electron + React + TypeScript 的第三方酷狗概念版播放器，界面采用 **Apple Music 深色（Dark）** 风格：
 近黑底 + 暗梅紫角落氛围背景、深色半透明圆角面板（侧栏 / 主内容 / 悬浮播放条）、三张「为你精选」大卡 + 标题叠字的横排推荐卡、Apple Music 式逐字流光歌词。
@@ -448,7 +448,7 @@
 
 ```powershell
 $env:Path = "D:\nodejs;D:\Git\cmd;" + $env:Path
-cd D:\SonifyWin
+cd D:\Motify
 
 # 开发预览（Vite + Electron）
 npm run dev
