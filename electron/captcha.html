@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' https:; script-src 'self' 'unsafe-inline' https:; worker-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-src https:; connect-src https:; media-src https:; font-src https: data:;" />
+    <title>安全验证 · 酷狗</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: radial-gradient(120% 90% at 50% 0%, #1c1c2a 0%, #0b0b12 62%, #07070c 100%);
+        color: #fff;
+        font-family: 'Segoe UI Variable Text', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+        overflow: hidden;
+      }
+      .wrap {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 24px;
+        text-align: center;
+      }
+      .spinner {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        border: 3px solid rgba(255, 255, 255, 0.16);
+        border-top-color: #fff;
+        animation: spin 0.9s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .title {
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      .status {
+        font-size: 13px;
+        color: rgba(255, 255, 255, 0.6);
+        max-width: 320px;
+        line-height: 1.6;
+      }
+      .retry {
+        height: 38px;
+        padding: 0 20px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(255, 255, 255, 0.1);
+        color: #fff;
+        font-size: 13.5px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: background 0.18s ease;
+      }
+      .retry:hover {
+        background: rgba(255, 255, 255, 0.18);
+      }
+      .retry[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div id="spinner" class="spinner"></div>
+      <div class="title">酷狗安全验证</div>
+      <div id="status" class="status">正在加载安全验证…</div>
+      <button id="retry" class="retry" type="button" hidden>重新加载验证</button>
+    </div>
+
+    <script>
+      (function () {
+        var params = new URLSearchParams(location.search);
+        var appid = params.get('appid') || '';
+        var statusEl = document.getElementById('status');
+        var spinnerEl = document.getElementById('spinner');
+        var retryBtn = document.getElementById('retry');
+        var cap = null;
+        var loading = false;
+
+        function setStatus(text, showSpinner) {
+          statusEl.textContent = text;
+          spinnerEl.style.display = showSpinner ? 'block' : 'none';
+        }
+
+        function fail(text) {
+          loading = false;
+          setStatus(text, false);
+          retryBtn.hidden = false;
+        }
+
+        function loadScript() {
+          return new Promise(function (resolve, reject) {
+            if (typeof window.TencentCaptcha === 'function') return resolve();
+            var script = document.createElement('script');
+            script.src = 'https://turing.captcha.qcloud.com/TCaptcha.js';
+            script.async = true;
+            var done = false;
+            var timer = setTimeout(function () {
+              if (done) return;
+              done = true;
+              reject(new Error('timeout'));
+            }, 12000);
+            script.onload = function () {
+              if (done) return;
+              done = true;
+              clearTimeout(timer);
+              if (typeof window.TencentCaptcha === 'function') resolve();
+              else reject(new Error('missing'));
+            };
+            script.onerror = function () {
+              if (done) return;
+              done = true;
+              clearTimeout(timer);
+              reject(new Error('network'));
+            };
+            document.head.appendChild(script);
+          });
+        }
+
+        function start() {
+          if (loading) return;
+          loading = true;
+          retryBtn.hidden = true;
+          if (!appid) {
+            fail('缺少安全验证参数，请返回重试');
+            return;
+          }
+          setStatus('正在加载安全验证…', true);
+          loadScript()
+            .then(function () {
+              setStatus('请在弹出的验证框中完成验证', true);
+              if (cap && typeof cap.destroy === 'function') {
+                try {
+                  cap.destroy();
+                } catch (e) {}
+              }
+              cap = new window.TencentCaptcha(
+                appid,
+                function (res) {
+                  loading = false;
+                  if (res && res.ret === 0 && res.ticket && res.randstr) {
+                    setStatus('验证通过，正在登录…', true);
+                    if (window.captchaAPI) window.captchaAPI.submit({ ret: 0, ticket: res.ticket, randstr: res.randstr });
+                  } else if (res && res.ret === 2) {
+                    setStatus('已取消验证，可点击下方按钮重新验证', false);
+                    retryBtn.hidden = false;
+                  } else {
+                    setStatus('验证未通过，请重新验证', false);
+                    retryBtn.hidden = false;
+                  }
+                },
+                {
+                  type: '',
+                  showHeader: false,
+                  ready: function () {},
+                }
+              );
+              cap.show();
+            })
+            .catch(function (err) {
+              var msg = err && err.message === 'timeout' ? '安全验证组件加载超时，请检查网络后重试' : '安全验证组件加载失败，请检查网络后重试';
+              fail(msg);
+            });
+        }
+
+        retryBtn.addEventListener('click', start);
+        window.addEventListener('load', function () {
+          setTimeout(start, 120);
+        });
+      })();
+    </script>
+  </body>
+</html>

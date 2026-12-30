@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>MotifMedia</AssemblyName>
+    <RootNamespace>MotifMedia</RootNamespace>
+    <ApplicationIcon>..\..\build\icon.ico</ApplicationIcon>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <DebugType>none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Product>Motify</Product>
+    <AssemblyTitle>Motify</AssemblyTitle>
+    <Description>Motify 系统媒体控件助手</Description>
+    <Version>0.19.1</Version>
+    <FileVersion>0.19.1</FileVersion>
+    <InformationalVersion>0.19.1</InformationalVersion>
+  </PropertyGroup>
+</Project>
