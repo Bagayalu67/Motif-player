@@ -1,4 +1,4 @@
-# Motify — Apple Music 深色风格 · 酷狗概念版桌面端（Windows 11）
+# Motify — 酷狗概念版桌面端（Windows 11）
 
 基于 Electron + React + TypeScript 的第三方酷狗概念版播放器。
 近黑底 + 暗梅紫角落氛围背景、深色半透明圆角面板（侧栏 / 主内容 / 悬浮播放条）、三张「为你精选」大卡 + 标题叠字的横排推荐卡、逐字流光歌词。
