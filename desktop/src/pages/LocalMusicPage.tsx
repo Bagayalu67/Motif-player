@@ -5,6 +5,7 @@ import { SongList } from '../components/SongList';
 import { JumpToNowPlaying, scrollToSongRow } from '../components/JumpToNowPlaying';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '../components/EmptyState';
+import icoLocal from '../assets/icons/local.png';
 
 interface LocalMusicPageProps {
   songs: Song[];
@@ -78,8 +79,7 @@ export const LocalMusicPage: React.FC<LocalMusicPageProps> = ({
         </div>
       )}
       <PageHeader
-        icon={HardDrive}
-        iconBg="bg-gradient-to-br from-[#ff7a59] to-[#e0245e]"
+        iconSrc={icoLocal}
         title="本地音乐"
         subtitle={
           loading && songs.length === 0

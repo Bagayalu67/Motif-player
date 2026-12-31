@@ -790,6 +790,11 @@ html[data-vt='theme']::view-transition-new(root) {
   opacity: calc(1 - var(--hero-art, 0) * 1.12);
   will-change: transform, opacity;
 }
+.page-hero-art-img {
+  display: block;
+  object-fit: cover;
+  user-select: none;
+}
 .page-hero-title {
   margin: 0;
   font-size: 32px;

@@ -229,7 +229,7 @@ export const AlbumArt: React.FC<AlbumArtProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden ${loaded ? '' : 'bg-white/[0.06]'} ${className}`}
+      className={`relative overflow-hidden transform-gpu ${loaded ? '' : 'bg-white/[0.06]'} ${className}`}
       // 封面加载完成后不再画渐变色兜底底：圆角处 img 抗锯齿会与父层背景混合，
       // 亮色渐变会在圆角弧线上透出一圈浅色锯齿边；背景去掉后只与页面底色自然融合。
       style={loaded ? undefined : { backgroundImage: `linear-gradient(140deg, ${c1} 0%, ${c2} 100%)` }}

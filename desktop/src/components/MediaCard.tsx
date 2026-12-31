@@ -32,7 +32,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({ id, title, subtitle, cover
           className="absolute inset-0 w-full h-full rounded-[inherit] transition-transform duration-500 ease-out group-hover:scale-[1.04]"
           iconClassName="w-9 h-9"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
+        <div className="absolute inset-0 transform-gpu bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
         {badge && (
           <span className="absolute top-2.5 left-2.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/40 backdrop-blur-md border border-white/10 text-white/90">
             {badge}

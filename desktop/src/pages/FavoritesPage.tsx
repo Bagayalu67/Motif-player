@@ -5,6 +5,7 @@ import { SongList } from '../components/SongList';
 import { JumpToNowPlaying, scrollToSongRow } from '../components/JumpToNowPlaying';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '../components/EmptyState';
+import icoFav from '../assets/icons/fav.png';
 
 interface FavoritesPageProps {
   songs: Song[];
@@ -61,8 +62,7 @@ export const FavoritesPage: React.FC<FavoritesPageProps> = ({
         </div>
       )}
       <PageHeader
-        icon={Heart}
-        iconBg="bg-gradient-to-br from-[#ff5a6e] to-[#e01b45]"
+        iconSrc={icoFav}
         title="我喜欢"
         subtitle={
           loading

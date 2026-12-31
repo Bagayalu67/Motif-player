@@ -71,21 +71,13 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
       </div>
 
-      {/* 吸顶标题：页面滚下去后，图标 + 标题缩进顶栏（未滚动时隐藏） */}
+      {/* 吸顶标题：页面滚下去后，标题缩进顶栏（只显示文字，不显示图标；未滚动时隐藏） */}
       <div className="flex-1 min-w-0 flex items-center pl-1.5 app-drag">
-        {dock && (() => {
-          const DockIcon = dock.icon;
-          return (
-            <div className={`top-dock${docked ? ' is-on' : ''}`} aria-hidden={!docked}>
-              {DockIcon ? (
-                <span className={`top-dock-icon ${dock.iconBg || ''}`}>
-                  <DockIcon className="w-3.5 h-3.5 text-white" strokeWidth={2.4} />
-                </span>
-              ) : null}
-              <span className="top-dock-title">{dock.title}</span>
-            </div>
-          );
-        })()}
+        {dock && (
+          <div className={`top-dock${docked ? ' is-on' : ''}`} aria-hidden={!docked}>
+            <span className="top-dock-title">{dock.title}</span>
+          </div>
+        )}
       </div>
 
       {/* 应用内圆形窗口按钮：只调用系统窗口 API，最大化 / 最小化过渡由 Windows 原生播放 */}

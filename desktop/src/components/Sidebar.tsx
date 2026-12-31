@@ -9,14 +9,10 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Cloud,
   Download,
   GripVertical,
-  HardDrive,
-  Heart,
   Home,
   Images,
-  Library,
   Loader2,
   LogOut,
   type LucideIcon,
@@ -37,6 +33,11 @@ import {
 } from 'lucide-react';
 import { NavPage, SidebarPlaylist, UserProfile } from '../types';
 import { AlbumArt } from './AlbumArt';
+import icoFav from '../assets/icons/fav.png';
+import icoDefaultFav from '../assets/icons/default-fav.png';
+import icoLibrary from '../assets/icons/library.png';
+import icoCloud from '../assets/icons/cloud.png';
+import icoLocal from '../assets/icons/local.png';
 import { Overlay } from './Overlay';
 import { ContextMenu, CtxMenuItem } from './ContextMenu';
 import { PlaylistNameDialog } from './PlaylistNameDialog';
@@ -720,19 +721,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
               const isFav = id === 'favorites';
               const isLib = id === 'library';
               const iconNode = isFav ? (
-                <div className="w-[34px] h-[34px] rounded-[8px] shrink-0 flex items-center justify-center bg-[#fa2d48]">
-                  <Heart className="w-[16px] h-[16px] text-white fill-current" />
-                </div>
+                <img
+                  src={icoFav}
+                  alt=""
+                  draggable={false}
+                  className="w-[34px] h-[34px] rounded-[8px] shrink-0 object-cover select-none"
+                />
               ) : isLib ? (
-                <div className="w-[34px] h-[34px] rounded-[8px] shrink-0 flex items-center justify-center bg-[#5e63e8]">
-                  <Library className="w-[16px] h-[16px] text-white" />
-                </div>
+                <img
+                  src={icoLibrary}
+                  alt=""
+                  draggable={false}
+                  className="w-[34px] h-[34px] rounded-[8px] shrink-0 object-cover select-none"
+                />
               ) : fixedDefault ? (
-                <AlbumArt
-                  src={fixedDefault.coverUrl}
-                  seed={fixedDefault.id}
-                  className="w-[34px] h-[34px] rounded-[8px] shrink-0"
-                  iconClassName="w-3.5 h-3.5"
+                <img
+                  src={icoDefaultFav}
+                  alt=""
+                  draggable={false}
+                  className="w-[34px] h-[34px] rounded-[8px] shrink-0 object-cover select-none"
                 />
               ) : null;
               const title = isFav ? '我喜欢' : isLib ? '资料库' : fixedDefault?.title || '';
@@ -1007,9 +1014,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       title="云盘歌曲：保存在酷狗云盘的歌曲，像歌单一样在右侧展开"
                       data-sidebar-cloud
                     >
-                      <div className="w-[34px] h-[34px] rounded-[8px] shrink-0 flex items-center justify-center bg-gradient-to-br from-[#4f8df7] via-[#5e63e8] to-[#8b5cf6]">
-                        <Cloud className="w-[16px] h-[16px] text-white" />
-                      </div>
+                      <img
+                        src={icoCloud}
+                        alt=""
+                        draggable={false}
+                        className="w-[34px] h-[34px] rounded-[8px] shrink-0 object-cover select-none"
+                      />
                       <div className="min-w-0 flex-1">
                         <div className="text-[13px] font-semibold text-white truncate tracking-[-0.005em]">云盘歌曲</div>
                         <div className="text-[10.5px] text-white/42 truncate mt-0.5">
@@ -1028,9 +1038,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       title="本地音乐：扫描并播放这台电脑里的歌曲"
                       data-sidebar-local-music
                     >
-                      <div className="w-[34px] h-[34px] rounded-[8px] shrink-0 flex items-center justify-center bg-gradient-to-br from-[#f59e0b] via-[#f97316] to-[#ef4444]">
-                        <HardDrive className="w-[16px] h-[16px] text-white" />
-                      </div>
+                      <img
+                        src={icoLocal}
+                        alt=""
+                        draggable={false}
+                        className="w-[34px] h-[34px] rounded-[8px] shrink-0 object-cover select-none"
+                      />
                       <div className="min-w-0 flex-1">
                         <div className="text-[13px] font-semibold text-white truncate tracking-[-0.005em]">本地音乐</div>
                         <div className="text-[10.5px] text-white/42 truncate mt-0.5">
@@ -1119,7 +1132,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="w-[18px] h-[18px] rounded-[6px] bg-[#ff375e] flex items-center justify-center shrink-0">
                   <AudioLines className="w-[11px] h-[11px] text-white" strokeWidth={2.6} />
                 </span>
-                <span className="text-[11px] font-bold tracking-[0.04em] text-white/45">MOTIF 菜单</span>
+                <span className="text-[11px] font-bold tracking-[0.04em] text-white/45">Motify 菜单</span>
               </div>
 
               <button

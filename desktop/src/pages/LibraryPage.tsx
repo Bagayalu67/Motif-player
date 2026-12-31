@@ -5,7 +5,6 @@ import {
   Clock3,
   Cloud,
   HardDrive,
-  Library,
   LogIn,
   Play,
   RefreshCw,
@@ -17,6 +16,7 @@ import { AlbumArt } from '../components/AlbumArt';
 import { MediaCard } from '../components/MediaCard';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState } from '../components/EmptyState';
+import icoLibrary from '../assets/icons/library.png';
 import type { FollowedArtist } from '../services/kugou';
 
 interface LibraryPageProps {
@@ -192,8 +192,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   return (
     <div className="pb-8">
       <PageHeader
-        icon={Library}
-        iconBg="bg-gradient-to-br from-[#6f74f2] to-[#5e63e8]"
+        iconSrc={icoLibrary}
         title="资料库"
         subtitle={user ? `${user.nickname} 的歌单、云盘与最近播放` : '登录后同步你的酷狗概念版歌单'}
         actions={

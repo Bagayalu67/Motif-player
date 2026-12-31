@@ -227,7 +227,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 className="absolute inset-0 w-full h-full rounded-[inherit] transition-transform duration-500 ease-out group-hover:scale-[1.04]"
                 iconClassName="w-10 h-10"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/10" />
+              <div className="absolute inset-0 transform-gpu bg-gradient-to-t from-black/85 via-black/25 to-black/10" />
               <span className="absolute top-3 left-3 h-6 px-2.5 rounded-full bg-black/40 backdrop-blur-md border border-white/10 text-[10.5px] font-semibold text-white/85 flex items-center">
                 {f.label}
               </span>

@@ -78,8 +78,6 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
   return (
     <div className="pb-8">
       <PageHeader
-        icon={Download}
-        iconBg="bg-gradient-to-br from-[#4f8df7] to-[#5e63e8]"
         title="下载中心"
         subtitle={
           records.length > 0

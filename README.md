@@ -3,6 +3,18 @@
 基于 Electron + React + TypeScript 的第三方酷狗概念版播放器。
 近黑底 + 暗梅紫角落氛围背景、深色半透明圆角面板（侧栏 / 主内容 / 悬浮播放条）、三张「为你精选」大卡 + 标题叠字的横排推荐卡、逐字流光歌词。
 
+## 更新日志（v0.23.14）
+
+> v0.23.14 改动（**应用 / 侧栏 / 页头新图标 · 吸顶标题纯文字 · 卡片白边修复 · 菜单改字**）：
+> - **应用图标换新**：`build/icon.png` 与多尺寸 `build/icon.ico` 换成新的 Motify 图标（安装包、exe、窗口与任务栏随之更新），旧 `build/icon.svg` 删除；
+> - **侧栏图标换新**：我喜欢、默认收藏、资料库、云盘歌曲、本地音乐 5 枚侧栏图标换新（`src/assets/icons/`，34px 圆角 8）；
+> - **页头大图标与侧栏统一**：`PageHeader` 支持 `iconSrc` 传入图片，我喜欢 / 资料库 / 本地音乐三页页头改用侧栏同款新图标，保留 48px 尺寸与收伞动画；
+> - **吸顶标题只保留文字**：滚下去后的顶栏吸顶标题不再显示图标，所有页面与合集 / 资料库均只显示标题文字；
+> - **下载中心去图标**：页头去掉大图标徽章，只留标题与动态副标题；
+> - **菜单标题改字**：侧栏左上角浮层标题「MOTIF 菜单」改为「Motify 菜单」；
+> - **首页卡片角落白边修复**：给被圆角裁切的图层（`AlbumArt` 根节点、首页特征卡与 `MediaCard` 的渐变遮罩）加 GPU 图层（`transform-gpu`），150% 显示缩放下的边缘亮线消失；
+> - 验证：150% 缩放预览逐页截图（新图标生效、吸顶标题纯文字、下载中心无图标、菜单文字正确），真实抓屏对比卡片角落最高亮度和 158 → 115；`npx tsc --noEmit`、`npm run build:web` 通过。
+
 ## 更新日志（v0.23.13）
 
 > v0.23.13 改动（**深浅圆形切换 · 全面板统一 · 吸顶标题与收伞头图 · 弹簧去末帧跳位 · 文案精简**）：
@@ -29,7 +41,7 @@
 
 ## 使用说明
 
-1. 从 [GitHub Releases](https://github.com/Bagayalu67/motify/releases) 下载 `Motify.Setup.0.23.13.exe`（安装版）或 `Motify.0.23.13.exe`（便携版，双击即用）。
+1. 从 [GitHub Releases](https://github.com/Bagayalu67/motify/releases) 下载 `Motify.Setup.0.23.14.exe`（安装版）或 `Motify.0.23.14.exe`（便携版，双击即用）。
 2. 点击侧栏左上角 **头像** 打开账号与设置菜单，选择 **「登录酷狗概念版」**，在弹窗中任选：**扫码登录**（酷狗概念版 App 扫码）、**验证码登录**（手机号 + 短信验证码）或 **密码登录**（酷狗账号的手机号 / 用户名 / 邮箱 + 密码）。
 3. 登录后即可搜索、播放、同步歌单；**播放歌曲需要登录**（与酷狗官方授权接口要求一致）。
 4. 版权 / VIP 限制的歌曲：如果账号没有对应权益，接口不会返回播放地址，界面会给出提示；
@@ -59,10 +71,10 @@ npm run build
 > 图标 / 版本信息说明：若本机无法从 GitHub 下载 winCodeSign，可保持 `build.win.signAndEditExecutable: false`（否则 rcedit 步骤会报错退出）。
 > 需要让 exe 带上 Motif 图标与版本信息时，按以下步骤打包：
 > 1. `npx electron-builder --win --dir`
-> 2. 用 electron-builder 缓存里的 rcedit 写入图标与版本：`<缓存目录>\winCodeSign\<子目录>\rcedit-x64.exe release\win-unpacked\Motif.exe --set-icon build\icon.ico --set-version-string ProductName Motif --set-version-string FileDescription Motif --set-file-version 0.23.13 --set-product-version 0.23.13`
+> 2. 用 electron-builder 缓存里的 rcedit 写入图标与版本：`<缓存目录>\winCodeSign\<子目录>\rcedit-x64.exe release\win-unpacked\Motif.exe --set-icon build\icon.ico --set-version-string ProductName Motif --set-version-string FileDescription Motif --set-file-version 0.23.14 --set-product-version 0.23.14`
 > 3. `npx electron-builder --win --prepackaged release/win-unpacked`
 >
-> 图标源文件为 `build/icon.svg`（红色圆角波形），由 Electron 渲染为 `build/icon.png`（512×512）再生成多尺寸 `build/icon.ico`。
+> 图标源文件为 `build/icon.png`（1024×1024 的 Motify 图标），`build/icon.ico` 由它生成多尺寸（16–256）；侧栏 / 页头新图标位于 `desktop/src/assets/icons/`。
 
 ## 项目结构
 
