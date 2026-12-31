@@ -271,6 +271,8 @@ let vtToken = 0;
 let appliedTheme: string | null = null;
 /** 最近一次 pointerdown 命中的带 key 模块（卡片 / 集合头图），用于页面切换时让两页共有的模块平滑过渡 */
 let pendingShared: { el: HTMLElement; key: string } | null = null;
+/** 最近一次「进入集合页」实际命中的来源卡片（供返回时精确 FLIP 回原位，避免同名卡片误匹配到顶部大卡） */
+let lastForwardSrc: { el: HTMLElement; key: string } | null = null;
 
 export function rememberVtCover(target: EventTarget | null): void {
   const t = target as Element | null;
@@ -331,12 +333,17 @@ function withPageTransition(run: () => void, dir: NavDir = 'tab', carryCover = f
     if (hit && hit.el.isConnected && hit.el.getBoundingClientRect().width >= 4) {
       srcEl = hit.el;
       sharedKey = hit.key;
+      // 记录实际点击的卡片，返回时精确回到它，而不是按 key 重新找（顶部大卡可能与下排卡同名）
+      lastForwardSrc = { el: hit.el, key: hit.key };
     } else if (carryCover) {
       const el = document.querySelector('[data-collection-cover]') as HTMLElement | null;
       if (el && el.getBoundingClientRect().width >= 4) {
         srcEl = el;
         sharedKey = COLLECTION_CARRY;
+        lastForwardSrc = null;
       }
+    } else {
+      lastForwardSrc = null;
     }
   } else if (dir === 'back') {
     // 从集合页返回：旧页的集合头图与来源页的卡片封面（或另一个集合页的头图）共享过渡
@@ -366,7 +373,19 @@ function withPageTransition(run: () => void, dir: NavDir = 'tab', carryCover = f
         if (sharedKey === COLLECTION_CARRY) {
           dest = document.querySelector('[data-collection-cover]') as HTMLElement | null;
         } else {
-          dest = findSharedByKey(sharedKey, srcEl);
+          // 返回时优先用进入集合页实际点击的那张卡（精确回到原位），再回退到按 key 查找
+          if (
+            dir === 'back' &&
+            lastForwardSrc &&
+            lastForwardSrc.key === sharedKey &&
+            lastForwardSrc.el.isConnected &&
+            lastForwardSrc.el.getBoundingClientRect().width >= 4 &&
+            lastForwardSrc.el !== srcEl
+          ) {
+            dest = lastForwardSrc.el;
+          } else {
+            dest = findSharedByKey(sharedKey, srcEl);
+          }
           if (!dest && dir === 'back') dest = document.querySelector('[data-collection-cover]') as HTMLElement | null;
         }
         if (dest && dest !== srcEl) {

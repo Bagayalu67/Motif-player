@@ -30,6 +30,8 @@ import { SongList } from '../components/SongList';
 import { ContextMenu, CtxMenuItem } from '../components/ContextMenu';
 import { JumpToNowPlaying, scrollToSongRow } from '../components/JumpToNowPlaying';
 import { useDockTitle } from '../components/PageHeader';
+import icoCloud from '../assets/icons/cloud.png';
+import icoDefaultFav from '../assets/icons/default-fav.png';
 
 interface CollectionViewProps {
   collection: CollectionRef;
@@ -163,6 +165,10 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
 }) => {
   const Icon = KIND_ICON[collection.kind];
   useDockTitle(collection.title, Icon, KIND_BG[collection.kind]);
+  // 云盘歌曲 / 默认收藏 没有真实封面，头图大图改用与侧栏同款的自定义图标（而非渐变占位）
+  const isCloud = collection.kind === 'cloud';
+  const isDefaultFav = collection.kind === 'playlist' && collection.title === '默认收藏';
+  const heroIconSrc = isCloud ? icoCloud : isDefaultFav ? icoDefaultFav : undefined;
   const totalSeconds = songs.reduce((sum, s) => sum + (s.duration || 0), 0);
   const durationLabel = totalDurationLabel(totalSeconds);
   const countLabel = songs.length
@@ -391,12 +397,21 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
             data-hero-art
             className="collection-hero-art w-[200px] xl:w-[236px] aspect-square rounded-[14px] shrink-0 cover-shadow ring-1 ring-white/10 overflow-hidden"
           >
-            <AlbumArt
-              src={collection.coverUrl}
-              seed={collection.id}
-              className="w-full h-full"
-              iconClassName="w-14 h-14"
-            />
+            {heroIconSrc ? (
+              <img
+                src={heroIconSrc}
+                alt=""
+                draggable={false}
+                className="w-full h-full object-cover select-none"
+              />
+            ) : (
+              <AlbumArt
+                src={collection.coverUrl}
+                seed={collection.id}
+                className="w-full h-full"
+                iconClassName="w-14 h-14"
+              />
+            )}
           </div>
 
           <div className="collection-hero-info min-w-0 flex-1 md:pb-1">

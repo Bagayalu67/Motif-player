@@ -3,6 +3,13 @@
 基于 Electron + React + TypeScript 的第三方酷狗概念版播放器。
 近黑底 + 暗梅紫角落氛围背景、深色半透明圆角面板（侧栏 / 主内容 / 悬浮播放条）、三张「为你精选」大卡 + 标题叠字的横排推荐卡、逐字流光歌词。
 
+## 更新日志（v0.23.16）
+
+> v0.23.16 改动（**封面返回飞错位置修复 · 默认收藏 / 云盘歌曲页头图标**）：
+> - **封面返回不再飞错位置**：「为你精选」顶部大卡与「推荐歌单」下排卡共用一个歌单的共享过渡标识，从下排点开再关闭时封面误飞到顶部大卡；现改为进入时记录实际点中的卡、返回时精确回原位；
+> - **默认收藏 / 云盘歌曲页头图标**：这两个集合页头图从渐变占位改为侧栏同款自定义图标（`默认收藏.png` / `我的云盘.png`，裁透明边 160×160），侧栏同步更新；
+> - 验证：`npx tsc --noEmit`、`npm run build:web` 通过；真机视觉验收需登录态（当前预览未登录、酷狗接口 502）。
+
 ## 更新日志（v0.23.15）
 
 > v0.23.15 改动（**歌单打开不闪 · 歌单缓存 · 返回恢复滚动位置 · 记住窗口位置和大小 · 推荐歌单页头去图标**）：
@@ -52,7 +59,7 @@
 
 ## 使用说明
 
-1. 从 [GitHub Releases](https://github.com/Bagayalu67/motify/releases) 下载 `Motify.Setup.0.23.15.exe`（安装版）或 `Motify.0.23.15.exe`（便携版，双击即用）。
+1. 从 [GitHub Releases](https://github.com/Bagayalu67/motify/releases) 下载 `Motify.Setup.0.23.16.exe`（安装版）或 `Motify.0.23.16.exe`（便携版，双击即用）。
 2. 点击侧栏左上角 **头像** 打开账号与设置菜单，选择 **「登录酷狗概念版」**，在弹窗中任选：**扫码登录**（酷狗概念版 App 扫码）、**验证码登录**（手机号 + 短信验证码）或 **密码登录**（酷狗账号的手机号 / 用户名 / 邮箱 + 密码）。
 3. 登录后即可搜索、播放、同步歌单；**播放歌曲需要登录**（与酷狗官方授权接口要求一致）。
 4. 版权 / VIP 限制的歌曲：如果账号没有对应权益，接口不会返回播放地址，界面会给出提示；
@@ -82,7 +89,7 @@ npm run build
 > 图标 / 版本信息说明：若本机无法从 GitHub 下载 winCodeSign，可保持 `build.win.signAndEditExecutable: false`（否则 rcedit 步骤会报错退出）。
 > 需要让 exe 带上 Motif 图标与版本信息时，按以下步骤打包：
 > 1. `npx electron-builder --win --dir`
-> 2. 用 electron-builder 缓存里的 rcedit 写入图标与版本：`<缓存目录>\winCodeSign\<子目录>\rcedit-x64.exe release\win-unpacked\Motif.exe --set-icon build\icon.ico --set-version-string ProductName Motif --set-version-string FileDescription Motif --set-file-version 0.23.15 --set-product-version 0.23.15`
+> 2. 用 electron-builder 缓存里的 rcedit 写入图标与版本：`<缓存目录>\winCodeSign\<子目录>\rcedit-x64.exe release\win-unpacked\Motif.exe --set-icon build\icon.ico --set-version-string ProductName Motif --set-version-string FileDescription Motif --set-file-version 0.23.16 --set-product-version 0.23.16`
 > 3. `npx electron-builder --win --prepackaged release/win-unpacked`
 >
 > 图标源文件为 `build/icon.png`（1024×1024 的 Motify 图标），`build/icon.ico` 由它生成多尺寸（16–256）；侧栏 / 页头新图标位于 `desktop/src/assets/icons/`。
