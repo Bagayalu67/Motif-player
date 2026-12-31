@@ -29,6 +29,8 @@ export interface AppSettings {
   globalMediaKeys: boolean;
   /** 主窗口置顶 */
   alwaysOnTop: boolean;
+  /** 记住主窗口位置和大小：退出时的窗口位置与尺寸在下次启动时恢复 */
+  rememberWindowBounds: boolean;
   /** 启动应用后自动进行每日签到（领取概念版 VIP） */
   autoCheckIn: boolean;
   /** 自定义下载文件夹（空字符串表示使用默认的 音乐/Motify） */
@@ -58,6 +60,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   minimizeToTray: true,
   globalMediaKeys: true,
   alwaysOnTop: false,
+  rememberWindowBounds: true,
   autoCheckIn: true,
   downloadDir: '',
   // 淡入淡出默认开启，6 秒；手动切歌默认也淡化（点歌后 1.5 秒短淡化，见 usePlayer）

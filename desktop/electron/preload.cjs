@@ -98,6 +98,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setMinimizeToTray: (enabled) => ipcRenderer.invoke('app:set-minimize-to-tray', Boolean(enabled)),
   setGlobalMediaKeys: (enabled) => ipcRenderer.invoke('app:set-global-media-keys', Boolean(enabled)),
   setAlwaysOnTop: (enabled) => ipcRenderer.invoke('window:set-always-on-top', Boolean(enabled)),
+  setRememberWindowBounds: (enabled) => ipcRenderer.invoke('window:set-remember-bounds', Boolean(enabled)),
   onMediaKey: (callback) => {
     const listener = (_event, command) => callback(command);
     ipcRenderer.on('media-key', listener);

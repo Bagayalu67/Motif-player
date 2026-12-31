@@ -39,8 +39,6 @@ export const PlaylistsPage: React.FC<PlaylistsPageProps> = ({
   return (
     <div className="pb-8">
       <PageHeader
-        icon={ListMusic}
-        iconBg="bg-gradient-to-br from-[#38bdf8] to-[#0284c7]"
         title={title}
         subtitle={
           loading

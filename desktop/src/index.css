@@ -708,9 +708,13 @@ html[data-vt='forward'] .main-scroll {
 html[data-vt='forward']::view-transition-old(root) {
   animation: none;
   opacity: 1;
+  /* 浏览器默认给快照加 plus-lighter 叠加；旧页保持不透明时会把两张快照直接相加，
+     整屏亮度翻倍（深色界面看起来像白屏闪一下）。旧页垫底、新页普通淡入即可。 */
+  mix-blend-mode: normal;
 }
 html[data-vt='forward']::view-transition-new(root) {
   animation: vtForwardNew 0.24s var(--m-out) both;
+  mix-blend-mode: normal;
 }
 @keyframes vtForwardNew {
   from {

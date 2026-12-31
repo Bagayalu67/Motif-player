@@ -184,6 +184,15 @@ interface Loc {
   collection: CollectionRef | null;
 }
 
+/** 导航位置的稳定标识（同一页面 / 同一集合视为同一位置），用于记住滚动位置与集合缓存 */
+function locScrollKey(l: Loc): string {
+  return `${l.page}|${l.collection ? `${l.collection.kind}:${l.collection.id}` : ''}`;
+}
+
+function collectionCacheKey(c: CollectionRef): string {
+  return `${c.kind}:${c.id}`;
+}
+
 interface Toast {
   id: number;
   text: string;
@@ -410,10 +419,22 @@ export const App: React.FC = () => {
   const [future, setFuture] = useState<Loc[]>([]);
   const locRef = useRef(loc);
   locRef.current = loc;
+  const mainRef = useRef<HTMLElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  /** 每个导航位置离开时的滚动位置：返回 / 前进时回到原处，而不是回到顶端 */
+  const scrollMemRef = useRef<Map<string, number>>(new Map());
+  /** 待恢复的滚动位置（集合页内容异步就绪后会再次尝试应用） */
+  const pendingScrollRef = useRef<{ key: string; top: number } | null>(null);
+  const scrollRestoreTimerRef = useRef<number>(0);
+  const rememberScroll = useCallback((l: Loc) => {
+    const el = scrollRef.current;
+    if (el) scrollMemRef.current.set(locScrollKey(l), el.scrollTop);
+  }, []);
 
   const goto = useCallback((next: Loc) => {
     const cur = locRef.current;
     if (cur.page === next.page && cur.collection === next.collection) return;
+    rememberScroll(cur);
     // 侧栏 / 页面导航一律用 tab（右侧滑入淡入）；只有进入新的集合页才用 forward 的封面 FLIP。
     // 返回上一层由 goBack 单独走 back。
     const dir: NavDir = next.collection && next.collection !== cur.collection ? 'forward' : 'tab';
@@ -425,7 +446,7 @@ export const App: React.FC = () => {
       locRef.current = next;
       setLoc(next);
     }, dir, carryCover);
-  }, []);
+  }, [rememberScroll]);
 
   const navigate = useCallback(
     (page: NavPage) => {
@@ -443,6 +464,7 @@ export const App: React.FC = () => {
 
   const goBack = useCallback(() => {
     if (!past.length) return;
+    rememberScroll(locRef.current);
     withPageTransition(() => {
       setPast((p) => {
         if (!p.length) return p;
@@ -453,11 +475,12 @@ export const App: React.FC = () => {
         return p.slice(0, -1);
       });
     }, 'back');
-  }, [past.length]);
+  }, [past.length, rememberScroll]);
 
   const goForward = useCallback(() => {
     if (!future.length) return;
     const nextLoc = future[0];
+    rememberScroll(locRef.current);
     const carryCover = Boolean(locRef.current.collection) && Boolean(nextLoc?.collection) && nextLoc?.collection?.kind !== 'albums';
     withPageTransition(() => {
       setFuture((f) => {
@@ -469,7 +492,7 @@ export const App: React.FC = () => {
         return f.slice(1);
       });
     }, 'forward', carryCover);
-  }, [future.length]);
+  }, [future.length, rememberScroll]);
 
   // 全局按压反馈（弹簧下沉 / 回弹）与「点中的封面」记录（进入集合时做 FLIP）
   useEffect(() => {
@@ -604,8 +627,6 @@ export const App: React.FC = () => {
   }, [likedSongs, localFavorites]);
   const favoritesSet = useMemo(() => new Set(favorites.map((s) => s.id)), [favorites]);
 
-  const mainRef = useRef<HTMLElement | null>(null);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
   /** 顶栏吸顶标题（当前页面的图标 + 标题，由 PageHeader 登记）与是否已收进顶栏 */
   const [dockTitle, setDockTitle] = useState<DockTitle | null>(null);
@@ -1530,6 +1551,11 @@ export const App: React.FC = () => {
     window.electronAPI?.setAlwaysOnTop?.(settings.alwaysOnTop);
   }, [settings.alwaysOnTop]);
 
+  // 记住窗口位置和大小（主进程持久化窗口 bounds；关闭后不再保存与恢复）
+  useEffect(() => {
+    window.electronAPI?.setRememberWindowBounds?.(settings.rememberWindowBounds !== false);
+  }, [settings.rememberWindowBounds]);
+
   const lyricStateKeyRef = useRef('');
   useEffect(() => {
     const api = window.electronAPI;
@@ -2353,8 +2379,11 @@ export const App: React.FC = () => {
     return fetchPlaylistTracks({ id: c.id, listid: c.listid, kind: c.kind }, page, PAGE_SIZE);
   }, []);
 
+  // 本次运行内已打开过的集合页缓存：再次打开同一歌单直接复用，不再清空重拉（无骨架屏 / 无闪动）
+  const colCacheRef = useRef<Map<string, { songs: Song[]; hasMore: boolean; page: number }>>(new Map());
+
   // everyday collection mirrors home data
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (collection?.kind === 'everyday') {
       setColSongs(everyday);
       setColLoading(false);
@@ -2366,7 +2395,7 @@ export const App: React.FC = () => {
   }, [collection, everyday]);
 
   // 本机歌单：歌曲直接来自 localStorage 里的歌单数据（实时同步）
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (collection?.kind !== 'local') return;
     const lp = localPlaylists.find((p) => p.id === collection.id);
     setColSongs(lp ? lp.songs : []);
@@ -2377,8 +2406,8 @@ export const App: React.FC = () => {
     setColPage(1);
   }, [collection, localPlaylists]);
 
-  // playlist / rank detail loading
-  useEffect(() => {
+  // playlist / rank detail loading（布局阶段同步切换，避免新页快照里闪出上一页的歌曲 / 骨架屏）
+  useLayoutEffect(() => {
     const c = collection;
     if (
       !c ||
@@ -2389,11 +2418,21 @@ export const App: React.FC = () => {
       c.kind === 'localmusic' ||
       c.kind === 'downloads'
     ) return;
+    const key = collectionCacheKey(c);
     const seq = ++colSeqRef.current;
-    setColSongs([]);
-    setColLoading(true);
     setColLoadingMore(false);
     setColError('');
+    const cached = colCacheRef.current.get(key);
+    if (cached) {
+      // 已打开过：直接显示上次加载的内容（含已翻页的部分），不再重新请求
+      setColSongs(cached.songs);
+      setColHasMore(cached.hasMore);
+      setColPage(cached.page);
+      setColLoading(false);
+      return;
+    }
+    setColSongs([]);
+    setColLoading(true);
     setColPage(1);
     setColHasMore(false);
     fetchCollectionPage(c, 1)
@@ -2402,8 +2441,14 @@ export const App: React.FC = () => {
         setColSongs(songs);
         // 最近播放 / 曲风盲盒为一次性数据，不分页
         const paged = c.kind !== 'recent' && c.kind !== 'style';
-        setColHasMore(paged && songs.length >= PAGE_SIZE && songs.length < Math.max(total, songs.length + 1));
+        const hasMore = paged && songs.length >= PAGE_SIZE && songs.length < Math.max(total, songs.length + 1);
+        setColHasMore(hasMore);
         setColLoading(false);
+        colCacheRef.current.set(key, { songs, hasMore, page: 1 });
+        if (colCacheRef.current.size > 40) {
+          const oldest = colCacheRef.current.keys().next().value;
+          if (oldest) colCacheRef.current.delete(oldest);
+        }
       })
       .catch((err) => {
         if (colSeqRef.current !== seq) return;
@@ -2428,6 +2473,7 @@ export const App: React.FC = () => {
     if (!colLoadingMore && !colHasMore && !colError) return;
     const nextPage = colPage + 1;
     const seq = colSeqRef.current;
+    const key = collectionCacheKey(c);
     setColLoadingMore(true);
     setColError('');
     try {
@@ -2436,7 +2482,9 @@ export const App: React.FC = () => {
       setColSongs((prev) => {
         const seen = new Set(prev.map((s) => s.id));
         const merged = [...prev, ...songs.filter((s) => !seen.has(s.id))];
-        setColHasMore(songs.length >= PAGE_SIZE && merged.length < Math.max(total, merged.length + 1));
+        const hasMore = songs.length >= PAGE_SIZE && merged.length < Math.max(total, merged.length + 1);
+        setColHasMore(hasMore);
+        colCacheRef.current.set(key, { songs: merged, hasMore, page: nextPage });
         return merged;
       });
       setColPage(nextPage);
@@ -3995,9 +4043,7 @@ export const App: React.FC = () => {
     };
   }, [homeReady, goto, runSearch, player, everyday, topPlaylists, ranks, openPlaylist, openRank, openEveryday, openArtist, openAlbum, toggleMiniPlayer, runCheckIn, toggleTaskbarLyrics, toggleFullscreen]);
 
-  const handleMainScroll = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
+  const syncScrollChrome = useCallback((el: HTMLDivElement) => {
     const st = el.scrollTop;
     // 页头收拢进度：统一页头总高 100px（范围 104），集合页大头图用 data-hero-range 指定更长行程
     const heroEl = el.querySelector<HTMLElement>('[data-hero-range]');
@@ -4011,22 +4057,64 @@ export const App: React.FC = () => {
     setShowScrollTop((prev) => (prev === next ? prev : next));
   }, []);
 
+  const handleMainScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    syncScrollChrome(el);
+  }, [syncScrollChrome]);
+
   const scrollMainToTop = useCallback(() => {
     scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  // reset scroll position on navigation / new search（布局阶段同步复位，避免新页快照仍带着上一页的收拢状态）
+  const clearPendingScroll = useCallback(() => {
+    pendingScrollRef.current = null;
+    if (scrollRestoreTimerRef.current) {
+      window.clearTimeout(scrollRestoreTimerRef.current);
+      scrollRestoreTimerRef.current = 0;
+    }
+  }, []);
+
+  const applyPendingScroll = useCallback(() => {
+    const el = scrollRef.current;
+    const pending = pendingScrollRef.current;
+    if (!el || !pending) return;
+    if (locScrollKey(locRef.current) !== pending.key) return;
+    const max = Math.max(0, el.scrollHeight - el.clientHeight);
+    const target = Math.min(pending.top, max);
+    if (Math.abs(el.scrollTop - target) > 0.5) el.scrollTop = target;
+    syncScrollChrome(el);
+    if (Math.abs(el.scrollTop - pending.top) <= 1) clearPendingScroll();
+  }, [syncScrollChrome, clearPendingScroll]);
+
+  const prevSearchKwRef = useRef(searchKeyword);
+  // 导航 / 新搜索：去往历史位置时恢复当时滚动位置，新位置回顶；布局阶段同步应用，新页快照直接落在正确位置
   useLayoutEffect(() => {
     if (mainRef.current) mainRef.current.scrollTop = 0;
     const el = scrollRef.current;
-    if (el) {
-      el.scrollTop = 0;
-      el.style.setProperty('--hero-p', '0');
-      el.style.setProperty('--hero-art', '0');
+    if (!el) return;
+    const cur = locRef.current;
+    const key = locScrollKey(cur);
+    if (prevSearchKwRef.current !== searchKeyword) {
+      prevSearchKwRef.current = searchKeyword;
+      scrollMemRef.current.delete(key);
     }
-    setShowScrollTop(false);
-    setHeroDocked(false);
-  }, [loc.page, loc.collection, searchKeyword]);
+    const saved = scrollMemRef.current.get(key) ?? 0;
+    clearPendingScroll();
+    pendingScrollRef.current = { key, top: saved };
+    applyPendingScroll();
+    if (pendingScrollRef.current) {
+      scrollRestoreTimerRef.current = window.setTimeout(() => {
+        scrollRestoreTimerRef.current = 0;
+        pendingScrollRef.current = null;
+      }, 1500);
+    }
+  }, [loc.page, loc.collection, searchKeyword, applyPendingScroll, clearPendingScroll]);
+
+  // 集合页内容就绪（缓存命中 / 异步首屏加载完成）后再校准一次待恢复的滚动位置
+  useLayoutEffect(() => {
+    applyPendingScroll();
+  }, [colLoading, colSongs, loc.page, loc.collection, applyPendingScroll]);
 
   // ---------- render ----------
   const backdropCover = player.currentSong?.coverUrl;
@@ -4123,6 +4211,12 @@ export const App: React.FC = () => {
             <div
               ref={scrollRef}
               onScroll={handleMainScroll}
+              onWheel={() => {
+                pendingScrollRef.current = null;
+              }}
+              onTouchStart={() => {
+                pendingScrollRef.current = null;
+              }}
               className="main-scroll flex-1 min-h-0 overflow-y-auto lg-scroll px-5 xl:px-7 pb-4"
             >
             {collection?.kind === 'albums' ? (

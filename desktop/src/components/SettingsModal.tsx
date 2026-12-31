@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useOverlaySpring } from '../motion/useOverlaySpring';
 import icoApp from '../assets/icons/app.png';
 import {
+  AppWindow,
   ArrowLeft,
   ChevronDown,
   ChevronRight,
@@ -658,6 +659,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 title: '主窗口置顶',
                 desc: '让 Motify 始终显示在其他窗口上方',
                 value: Boolean(settings.alwaysOnTop),
+              },
+              {
+                key: 'rememberWindowBounds' as const,
+                icon: AppWindow,
+                title: '记住窗口位置和大小',
+                desc: '退出应用时保存主窗口的位置与大小，下次打开恢复到上次退出时的窗口状态',
+                value: settings.rememberWindowBounds !== false,
               },
               {
                 key: 'cloudListenSync' as const,

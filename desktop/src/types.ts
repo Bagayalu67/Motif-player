@@ -292,6 +292,7 @@ export interface ElectronAPI {
   setMinimizeToTray: (enabled: boolean) => Promise<boolean>;
   setGlobalMediaKeys: (enabled: boolean) => Promise<boolean>;
   setAlwaysOnTop: (enabled: boolean) => Promise<boolean>;
+  setRememberWindowBounds: (enabled: boolean) => Promise<boolean>;
   onMediaKey: (callback: (command: string) => void) => () => void;
   onTrayCommand: (callback: (command: string) => void) => () => void;
   setPlaybackState: (state: {

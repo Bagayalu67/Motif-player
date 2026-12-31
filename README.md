@@ -3,6 +3,16 @@
 基于 Electron + React + TypeScript 的第三方酷狗概念版播放器。
 近黑底 + 暗梅紫角落氛围背景、深色半透明圆角面板（侧栏 / 主内容 / 悬浮播放条）、三张「为你精选」大卡 + 标题叠字的横排推荐卡、逐字流光歌词。
 
+## 更新日志（v0.23.15）
+
+> v0.23.15 改动（**歌单打开不闪 · 歌单缓存 · 返回恢复滚动位置 · 记住窗口位置和大小 · 推荐歌单页头去图标**）：
+> - **打开歌单不再白闪**：进入歌单页的视图转场旧 / 新整页快照改用普通淡入叠加（`mix-blend-mode: normal`），不再因默认加色混合让深色界面亮度翻倍发白；
+> - **歌单再次打开不重载**：本次运行期间打开过的歌单按 `kind:id` 缓存曲目与已加载分页（最多 40 条），换去别的歌单再回来直接显示上次内容；
+> - **返回恢复滚动位置**：页面 / 歌单离开时记录滚动位置，返回 / 前进时回到原位置，不再跳回顶部；
+> - **记住窗口位置和大小**：设置 → 桌面集成新增开关（默认开启），退出 / 调整窗口时保存位置、大小与最大化状态，下次启动按上次状态恢复；关闭后使用默认窗口；
+> - **推荐歌单页头去图标**：「全部推荐歌单」页头只保留标题与副标题；
+> - 验证：dev 预览实测返回主页精确恢复 `scrollTop`、转场逐帧亮度无发白、窗口移到 `(140,90)` / `1180×780` 重启可恢复、关闭选项后恢复默认并保持关闭；`npx tsc --noEmit`、`npm run build:web` 通过。
+
 ## 更新日志（v0.23.14）
 
 > v0.23.14 改动（**应用 / 侧栏 / 页头新图标 · 吸顶标题纯文字 · 卡片白边修复 · 菜单改字**）：
@@ -42,7 +52,7 @@
 
 ## 使用说明
 
-1. 从 [GitHub Releases](https://github.com/Bagayalu67/motify/releases) 下载 `Motify.Setup.0.23.14.exe`（安装版）或 `Motify.0.23.14.exe`（便携版，双击即用）。
+1. 从 [GitHub Releases](https://github.com/Bagayalu67/motify/releases) 下载 `Motify.Setup.0.23.15.exe`（安装版）或 `Motify.0.23.15.exe`（便携版，双击即用）。
 2. 点击侧栏左上角 **头像** 打开账号与设置菜单，选择 **「登录酷狗概念版」**，在弹窗中任选：**扫码登录**（酷狗概念版 App 扫码）、**验证码登录**（手机号 + 短信验证码）或 **密码登录**（酷狗账号的手机号 / 用户名 / 邮箱 + 密码）。
 3. 登录后即可搜索、播放、同步歌单；**播放歌曲需要登录**（与酷狗官方授权接口要求一致）。
 4. 版权 / VIP 限制的歌曲：如果账号没有对应权益，接口不会返回播放地址，界面会给出提示；
@@ -72,7 +82,7 @@ npm run build
 > 图标 / 版本信息说明：若本机无法从 GitHub 下载 winCodeSign，可保持 `build.win.signAndEditExecutable: false`（否则 rcedit 步骤会报错退出）。
 > 需要让 exe 带上 Motif 图标与版本信息时，按以下步骤打包：
 > 1. `npx electron-builder --win --dir`
-> 2. 用 electron-builder 缓存里的 rcedit 写入图标与版本：`<缓存目录>\winCodeSign\<子目录>\rcedit-x64.exe release\win-unpacked\Motif.exe --set-icon build\icon.ico --set-version-string ProductName Motif --set-version-string FileDescription Motif --set-file-version 0.23.14 --set-product-version 0.23.14`
+> 2. 用 electron-builder 缓存里的 rcedit 写入图标与版本：`<缓存目录>\winCodeSign\<子目录>\rcedit-x64.exe release\win-unpacked\Motif.exe --set-icon build\icon.ico --set-version-string ProductName Motif --set-version-string FileDescription Motif --set-file-version 0.23.15 --set-product-version 0.23.15`
 > 3. `npx electron-builder --win --prepackaged release/win-unpacked`
 >
 > 图标源文件为 `build/icon.png`（1024×1024 的 Motify 图标），`build/icon.ico` 由它生成多尺寸（16–256）；侧栏 / 页头新图标位于 `desktop/src/assets/icons/`。

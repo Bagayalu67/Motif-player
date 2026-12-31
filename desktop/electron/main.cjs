@@ -43,6 +43,105 @@ function getWorkArea(win) {
   }
 }
 
+// ---------------- 主窗口位置 / 大小记忆（设置 → 桌面集成 → 记住窗口位置和大小） ----------------
+// 状态保存在 <userData>/window-state.json：{ enabled, bounds:{x,y,width,height}, maximized }
+let rememberWindowBounds = true;
+let windowStateSaveTimer = null;
+
+function windowStateFile() {
+  return path.join(app.getPath('userData'), 'window-state.json');
+}
+
+function loadWindowState() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(windowStateFile(), 'utf-8'));
+    if (!raw || typeof raw !== 'object') throw new Error('bad window state');
+    rememberWindowBounds = raw.enabled !== false;
+    const b = raw.bounds;
+    const valid =
+      b &&
+      [b.x, b.y, b.width, b.height].every((n) => typeof n === 'number' && Number.isFinite(n)) &&
+      b.width >= 600 &&
+      b.height >= 400;
+    return {
+      enabled: rememberWindowBounds,
+      bounds: valid
+        ? { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }
+        : null,
+      maximized: Boolean(raw.maximized),
+    };
+  } catch (e) {
+    rememberWindowBounds = true;
+    return { enabled: true, bounds: null, maximized: false };
+  }
+}
+
+/** 保存的窗口至少要有一部分落在某块屏幕的工作区内；显示器被拔掉等情况回收到主屏居中 */
+function fitBoundsToWorkArea(bounds) {
+  try {
+    const displays = screen.getAllDisplays();
+    const visible = displays.some((d) => {
+      const a = d.workArea;
+      const ix = Math.min(bounds.x + bounds.width, a.x + a.width) - Math.max(bounds.x, a.x);
+      const iy = Math.min(bounds.y + bounds.height, a.y + a.height) - Math.max(bounds.y, a.y);
+      return ix >= 160 && iy >= 80;
+    });
+    if (visible) return bounds;
+    const a = screen.getPrimaryDisplay().workArea;
+    const width = Math.min(Math.max(bounds.width, 1080), a.width);
+    const height = Math.min(Math.max(bounds.height, 720), a.height);
+    return {
+      width,
+      height,
+      x: a.x + Math.round((a.width - width) / 2),
+      y: a.y + Math.round((a.height - height) / 2),
+    };
+  } catch (e) {
+    return bounds;
+  }
+}
+
+function writeWindowState(state) {
+  try {
+    const file = windowStateFile();
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try {
+      fs.writeFileSync(windowStateFile(), JSON.stringify(state, null, 2));
+    } catch (err) {
+      /* ignore */
+    }
+  }
+}
+
+function saveMainWindowStateNow() {
+  if (windowStateSaveTimer) {
+    clearTimeout(windowStateSaveTimer);
+    windowStateSaveTimer = null;
+  }
+  if (!rememberWindowBounds) return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    const b = mainWindow.getNormalBounds();
+    if (!b || b.width < 200 || b.height < 200) return;
+    writeWindowState({
+      enabled: true,
+      bounds: { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) },
+      maximized: mainWindow.isMaximized(),
+    });
+  } catch (e) {
+    /* ignore */
+  }
+}
+
+function scheduleMainWindowStateSave(delay = 350) {
+  if (!rememberWindowBounds) return;
+  if (windowStateSaveTimer) clearTimeout(windowStateSaveTimer);
+  windowStateSaveTimer = setTimeout(saveMainWindowStateNow, delay);
+}
+
 // 固定用户数据目录：应用改名（SonifyWin → Motify）后仍沿用旧的登录状态、设置与本地收藏
 try {
   // SONIFY_USERDATA 仅用于排查问题时指向一份复制的用户数据，避免与正在运行的正式实例抢占 localStorage 锁
@@ -109,9 +208,14 @@ function getServerRoot() {
 
 function createWindow() {
   const iconFile = path.join(__dirname, '../build/icon.png');
+  // 记住窗口位置和大小：开启时按上次退出时的 bounds / 最大化状态恢复
+  const savedWindow = loadWindowState();
+  const restoreBounds = savedWindow.enabled && savedWindow.bounds ? fitBoundsToWorkArea(savedWindow.bounds) : null;
+  const restoreMaximized = Boolean(savedWindow.enabled && savedWindow.maximized);
   mainWindow = new BrowserWindow({
-    width: 1360,
-    height: 860,
+    width: restoreBounds ? restoreBounds.width : 1360,
+    height: restoreBounds ? restoreBounds.height : 860,
+    ...(restoreBounds ? { x: restoreBounds.x, y: restoreBounds.y } : {}),
     minWidth: 1080,
     minHeight: 720,
     // 保持标准窗口样式（WS_CAPTION / WS_THICKFRAME，系统边框与可缩放），
@@ -138,6 +242,13 @@ function createWindow() {
   });
 
   mainWindow.once('ready-to-show', () => {
+    if (restoreMaximized) {
+      try {
+        mainWindow.maximize();
+      } catch (e) {
+        /* ignore */
+      }
+    }
     mainWindow.show();
     if (isShot) runShot();
   });
@@ -163,8 +274,17 @@ function createWindow() {
       /* ignore */
     }
   };
-  mainWindow.on('maximize', () => sendMaximized(true));
-  mainWindow.on('unmaximize', () => sendMaximized(false));
+  mainWindow.on('maximize', () => {
+    sendMaximized(true);
+    scheduleMainWindowStateSave(80);
+  });
+  mainWindow.on('unmaximize', () => {
+    sendMaximized(false);
+    scheduleMainWindowStateSave(80);
+  });
+  // 拖动 / 缩放结束后记录窗口位置与大小（防抖写盘）
+  mainWindow.on('resize', () => scheduleMainWindowStateSave());
+  mainWindow.on('move', () => scheduleMainWindowStateSave());
   // 点击任务栏时 Windows 会把任务栏提到置顶带最前，把状态栏歌词小窗重新抬回任务栏上方
   mainWindow.on('blur', () => raiseTaskbarWindow());
   mainWindow.on('enter-full-screen', () => {
@@ -196,6 +316,8 @@ function createWindow() {
     }
   });
   mainWindow.on('close', (e) => {
+    // 退出前立刻落盘当前窗口位置与大小（最小化到托盘隐藏时同样保存）
+    saveMainWindowStateNow();
     // 关闭主窗口时最小化到托盘（托盘不可用时正常退出，避免应用无法关闭）
     if (isQuitting || isShot || !minimizeToTray || !tray) return;
     e.preventDefault();
@@ -1862,6 +1984,21 @@ ipcMain.handle('window:set-always-on-top', (_event, enabled) => {
   if (mainWindow && !mainWindow.isDestroyed() && !fullscreenMode) mainWindow.setAlwaysOnTop(mainAlwaysOnTop);
   return mainAlwaysOnTop;
 });
+ipcMain.handle('window:set-remember-bounds', (_event, enabled) => {
+  const wasEnabled = rememberWindowBounds;
+  rememberWindowBounds = Boolean(enabled);
+  if (rememberWindowBounds) {
+    // 只有从「关闭」切回「开启」时才立刻记录当前窗口（启动时的重复同步不覆盖尚未恢复的状态）
+    if (!wasEnabled) saveMainWindowStateNow();
+  } else {
+    if (windowStateSaveTimer) {
+      clearTimeout(windowStateSaveTimer);
+      windowStateSaveTimer = null;
+    }
+    writeWindowState({ enabled: false, bounds: null, maximized: false });
+  }
+  return rememberWindowBounds;
+});
 ipcMain.on('app:playback-state', (_event, state) => {
   const st = state || {};
   playbackState = {
@@ -2965,6 +3102,7 @@ app.whenReady().then(() => {
   }
   app.on('before-quit', () => {
     isQuitting = true;
+    saveMainWindowStateNow();
     stopSmtcHelper();
   });
   try {
