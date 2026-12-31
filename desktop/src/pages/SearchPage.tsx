@@ -7,6 +7,7 @@ import type { SearchAlbum, SearchArtist } from '../services/kugou';
 import { Overlay } from '../components/Overlay';
 import { AlbumArt } from '../components/AlbumArt';
 import { MediaCard } from '../components/MediaCard';
+import { PageHeader } from '../components/PageHeader';
 
 export type SearchTab = 'song' | 'artist' | 'album';
 
@@ -169,13 +170,11 @@ export const SearchPage: React.FC<SearchPageProps> = ({
   };
 
   return (
-    <div className="pb-8 anim-fade-up">
-      <div className="pt-0.5 pb-3">
-        <h1 className="text-[32px] xl:text-[36px] font-extrabold tracking-[-0.035em] leading-none text-white">搜索</h1>
-      </div>
+    <div className="pb-8">
+      <PageHeader title="搜索" subtitle="搜索歌曲、艺人、专辑与歌单" />
 
       {/* Search field + suggestions */}
-      <div ref={boxRef} className="relative mt-2">
+      <div ref={boxRef} className="relative">
         <div
           className={`glass-input h-[56px] rounded-[22px] px-5 flex items-center gap-3 transition-all ${
             focused ? 'ring-4 ring-white/10' : ''
@@ -437,10 +436,14 @@ export const SearchPage: React.FC<SearchPageProps> = ({
                       key={a.id}
                       type="button"
                       onClick={() => onOpenArtist(a)}
+                      data-vt-key={`m:artist-${a.id}`}
                       className="group flex flex-col items-center text-center min-w-0"
                       title={a.name}
                     >
-                      <div className="w-full aspect-square rounded-full overflow-hidden ring-1 ring-white/15 group-hover:ring-white/40 transition cover-shadow">
+                      <div
+                        data-vt-shared={`m:artist-${a.id}`}
+                        className="w-full aspect-square rounded-full overflow-hidden ring-1 ring-white/15 group-hover:ring-white/40 transition cover-shadow"
+                      >
                         <AlbumArt
                           src={a.avatar}
                           seed={`artist-${a.id}`}
@@ -505,6 +508,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
                   <MediaCard
                     key={al.id}
                     id={al.id}
+                    vtKey={`album-${al.id}`}
                     title={al.name}
                     subtitle={[al.artist, al.publishDate].filter(Boolean).join(' · ')}
                     coverUrl={al.coverUrl}

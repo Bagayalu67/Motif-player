@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { PageHeader } from '../components/PageHeader';
+import { EmptyState } from '../components/EmptyState';
 import {
   AlertCircle,
   CheckCircle2,
@@ -74,37 +76,34 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
   ];
 
   return (
-    <div className="pb-8 anim-fade-up">
-      <div className="pt-0.5 pb-5 flex items-end justify-between gap-6">
-        <div className="min-w-0">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-[16px] bg-gradient-to-br from-[#4f8df7] to-[#5e63e8] flex items-center justify-center shadow-[0_10px_26px_rgba(94,99,232,0.35),inset_0_1px_0_rgba(255,255,255,0.35)]">
-              <Download className="w-6 h-6 text-white" />
-            </div>
-            <h1 className="text-[32px] xl:text-[36px] font-extrabold tracking-[-0.035em] leading-none text-white">下载中心</h1>
-          </div>
-          <div className="text-[12.5px] font-medium text-white/45 mt-2.5">
-            {records.length > 0
-              ? `${counts.downloading} 个下载中 · ${counts.done} 个已完成 · ${counts.error} 个失败${folderLabel ? ` · 保存到 ${folderLabel}` : ''}`
-              : `在歌曲右键菜单或歌词页下载的歌曲会记录在这里${folderLabel ? `，文件保存到 ${folderLabel}` : ''}`}
-          </div>
-        </div>
-        <div className="flex items-center gap-2 pb-1 shrink-0">
-          <button onClick={onOpenFolder} className="chip h-9 px-3.5 text-[12.5px] font-semibold" title="打开歌曲下载文件夹">
-            <FolderOpen className="w-3.5 h-3.5" />
-            打开下载文件夹
-          </button>
-          <button
-            onClick={onClearFinished}
-            disabled={counts.done + counts.error === 0}
-            className="chip h-9 px-3.5 text-[12.5px] font-semibold disabled:opacity-45"
-            title="清空已完成和失败的下载记录（不会删除已下载的文件）"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            清空已结束记录
-          </button>
-        </div>
-      </div>
+    <div className="pb-8">
+      <PageHeader
+        icon={Download}
+        iconBg="bg-gradient-to-br from-[#4f8df7] to-[#5e63e8]"
+        title="下载中心"
+        subtitle={
+          records.length > 0
+            ? `${counts.downloading} 个下载中 · ${counts.done} 个已完成 · ${counts.error} 个失败${folderLabel ? ` · 保存到 ${folderLabel}` : ''}`
+            : `在歌曲右键菜单或歌词页下载的歌曲会记录在这里${folderLabel ? `，文件保存到 ${folderLabel}` : ''}`
+        }
+        actions={
+          <>
+            <button onClick={onOpenFolder} className="chip h-9 px-3.5 text-[12.5px] font-semibold" title="打开歌曲下载文件夹">
+              <FolderOpen className="w-3.5 h-3.5" />
+              打开下载文件夹
+            </button>
+            <button
+              onClick={onClearFinished}
+              disabled={counts.done + counts.error === 0}
+              className="chip h-9 px-3.5 text-[12.5px] font-semibold disabled:opacity-45"
+              title="清空已完成和失败的下载记录（不会删除已下载的文件）"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              清空已结束记录
+            </button>
+          </>
+        }
+      />
 
       {counts.all > 0 && (
         <div className="mb-4 flex items-center gap-1.5">
@@ -130,15 +129,11 @@ export const DownloadsPage: React.FC<DownloadsPageProps> = ({
       )}
 
       {records.length === 0 ? (
-        <div className="lg lg-edge rounded-[28px] py-16 flex flex-col items-center justify-center text-center px-8">
-          <div className="w-16 h-16 rounded-full bg-white/8 border border-white/12 flex items-center justify-center">
-            <Download className="w-7 h-7 text-white/40" />
-          </div>
-          <div className="text-[20px] font-extrabold mt-5">还没有下载记录</div>
-          <div className="text-[13.5px] text-white/45 mt-2 max-w-[430px] leading-relaxed">
-            在歌曲右键菜单里选择「下载」，或进入歌词页下载当前歌曲；下载进度与结果会集中显示在这里。已下载的文件也会出现在「私人乐库 → 本地音乐」中。
-          </div>
-        </div>
+        <EmptyState
+          icon={Download}
+          title="还没有下载记录"
+          desc="在歌曲右键菜单里选择「下载」，或进入歌词页下载当前歌曲；下载进度与结果会集中显示在这里。已下载的文件也会出现在「私人乐库 → 本地音乐」中。"
+        />
       ) : visible.length === 0 ? (
         <div className="lg-soft rounded-[24px] px-6 py-10 text-center text-[13px] text-white/45">
           当前筛选下没有记录

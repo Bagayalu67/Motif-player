@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useOverlaySpring } from '../../motion/useOverlaySpring';
 
 interface ModalShellProps {
   open: boolean;
@@ -26,6 +27,9 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   className = '',
   children,
 }) => {
+  // 居中弹窗：大玻璃面只做轻浮 8px + 淡入，不缩放（避免每帧重算背景模糊）
+  const { mounted, closing, ref } = useOverlaySpring(open, { preset: 'heavy', enterY: 8, origin: '50% 50%' });
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -38,17 +42,21 @@ export const ModalShell: React.FC<ModalShellProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   // 挂到 body：避免页面根节点的 transform 让 position:fixed 相对内容容器定位，导致弹窗偏下
   return createPortal(
     <div
-      className="ly-modal-backdrop anim-fade"
+      className={`ly-modal-backdrop anim-fade${closing ? ' is-closing' : ''}`}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !closing) onClose();
       }}
     >
-      <div className={`ly-modal lg lg-edge anim-pop ${widthClass} p-0 ${className}`} onMouseDown={(e) => e.stopPropagation()}>
+      <div
+        ref={ref}
+        className={`ly-modal lg lg-edge ${widthClass} p-0 ${className}`}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center gap-3 px-6 pt-5 pb-4 shrink-0">
           {icon && (
             <div className="w-10 h-10 rounded-[14px] bg-white/12 border border-white/15 flex items-center justify-center text-white/90 shrink-0">

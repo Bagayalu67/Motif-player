@@ -4,6 +4,7 @@ import { NewArtistAlbum, Playlist, RankRef, Song } from '../types';
 import { AlbumArt } from '../components/AlbumArt';
 import { SongList } from '../components/SongList';
 import { MediaCard } from '../components/MediaCard';
+import { PageHeader } from '../components/PageHeader';
 import { NEW_SONG_TABS, type NewSongTab, type StyleBoxItem } from '../services/kugou';
 import type { HomeLayoutItem, HomeModuleId } from '../services/storage';
 
@@ -76,6 +77,8 @@ interface FeatureCard {
   coverUrl?: string;
   coverUrls?: string[];
   seed: string;
+  /** 与集合页头图共享的元素 key（m:<collection id>） */
+  vtKey: string;
   onOpen: () => void;
 }
 
@@ -168,6 +171,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       coverUrl: everyday[0]?.coverUrl,
       coverUrls: everyday[0]?.coverUrls,
       seed: everyday[0]?.id || 'everyday',
+      vtKey: 'everyday',
       onOpen: onOpenEveryday,
     },
   ];
@@ -179,6 +183,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       meta: `${pl.creator || '酷狗音乐'}${pl.playCount ? ` · ${formatPlayCount(pl.playCount)} 播放` : ''}`,
       coverUrl: pl.coverUrl,
       seed: pl.id,
+      vtKey: pl.id,
       onOpen: () => onOpenPlaylist(pl),
     });
   });
@@ -191,6 +196,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         meta: rk.description || '酷狗官方榜单',
         coverUrl: rk.coverUrl,
         seed: String(rk.id),
+        vtKey: String(rk.rankid),
         onOpen: () => onOpenRank(rk),
       });
     });
@@ -201,9 +207,6 @@ export const HomePage: React.FC<HomePageProps> = ({
       <div className="flex items-end justify-between mb-3">
         <div>
           <h2 className="text-[19px] font-extrabold tracking-[-0.02em] text-white">为你精选</h2>
-          <div className="text-[12.5px] text-white/42 mt-1">
-            根据你的听歌口味每日更新，从热门单曲到小众宝藏，打开就听。
-          </div>
         </div>
       </div>
       <div className="grid grid-cols-3 gap-4">
@@ -212,6 +215,8 @@ export const HomePage: React.FC<HomePageProps> = ({
           return (
             <div
               key={f.key}
+              data-vt-key={`m:${f.vtKey}`}
+              data-vt-shared={`m:${f.vtKey}`}
               onClick={f.onOpen}
               className="group keep-white relative aspect-[1/0.98] rounded-[14px] overflow-hidden cursor-pointer select-none"
             >
@@ -507,6 +512,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               <MediaCard
                 key={String(rk.id)}
                 id={String(rk.id)}
+                vtKey={String(rk.rankid)}
                 title={rk.title}
                 subtitle={rk.description || '酷狗官方榜单'}
                 coverUrl={rk.coverUrl}
@@ -551,6 +557,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <MediaCard
               key={box.id}
               id={`style-${box.id}`}
+              vtKey={box.id}
               title={box.title}
               subtitle={box.desc || `${box.songs.length} 首歌曲`}
               coverUrl={box.coverUrl}
@@ -629,16 +636,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   const visibleModules = layout.filter((m) => m.visible);
 
   return (
-    <div className="pb-8 anim-fade-up">
-      {/* 页面大标题：对齐参考图左上角「主页」，问候与日期保留在标题下方 */}
-      <div className="pt-0.5 pb-6">
-        <h1 className="text-[32px] xl:text-[36px] font-extrabold tracking-[-0.035em] leading-none text-white">主页</h1>
-        <div className="flex items-center gap-2 mt-2.5 text-[12.5px] text-white/42">
-          <span className="font-semibold text-white/72">{greeting}</span>
-          <span className="w-[3px] h-[3px] rounded-full bg-white/28" />
-          <span>{dateLabel}</span>
-        </div>
-      </div>
+    <div className="pb-8">
+      <PageHeader title="主页" subtitle={`${greeting} · ${dateLabel}`} />
 
       {visibleModules.map((m, idx) => (
         <div key={m.id} className={idx === 0 ? '' : 'mt-9'}>

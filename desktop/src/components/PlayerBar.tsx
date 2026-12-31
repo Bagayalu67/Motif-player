@@ -1,4 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useOverlaySpring } from '../motion/useOverlaySpring';
+import { MENU_ENTER, MENU_ENTER_SCALE, MENU_EXIT } from '../motion/menus';
 import {
   Captions,
   Check,
@@ -102,7 +104,13 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   // 音质：点击弹出可选档位菜单（不再点一下切换一档）
   const [qualityOpen, setQualityOpen] = useState(false);
   const qualityWrapRef = useRef<HTMLDivElement | null>(null);
-  const qualityMenuRef = useRef<HTMLDivElement | null>(null);
+  // 音质菜单：从胶囊正上方按安卓菜单的展开曲线铺开（原点 75% 100%），关闭时沿原路缩回
+  const { mounted: qualityMounted, ref: qualityMenuRef } = useOverlaySpring(qualityOpen, {
+    curve: MENU_ENTER,
+    exitCurve: MENU_EXIT,
+    enterScale: MENU_ENTER_SCALE,
+    origin: '75% 100%',
+  });
   // 音质菜单渲染到顶层弹层宿主（fixed 定位，锚在音质胶囊正上方），这样菜单自身能把背后重叠的背景模糊掉
   const [qualityMenuPos, setQualityMenuPos] = useState<{ right: number; bottom: number } | null>(null);
   useLayoutEffect(() => {
@@ -150,6 +158,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
           <button
             onClick={onOpenLyrics}
             data-song-id={song?.id}
+            data-player-cover
             className="relative shrink-0 group"
             title="打开歌词"
           >
@@ -199,10 +208,19 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             >
               {isLoading ? (
                 <Loader2 className="w-[17px] h-[17px] animate-spin" />
-              ) : isPlaying ? (
-                <Pause className="w-[16px] h-[16px] fill-current" />
               ) : (
-                <Play className="w-[16px] h-[16px] fill-current translate-x-[1px]" />
+                <span className="relative inline-flex w-[16px] h-[16px] items-center justify-center">
+                  <Pause
+                    className={`absolute inset-0 m-auto w-[16px] h-[16px] fill-current transition-[opacity,transform] duration-200 ease-out ${
+                      isPlaying ? 'opacity-100 scale-100 rotate-0' : 'opacity-0 scale-50 rotate-90'
+                    }`}
+                  />
+                  <Play
+                    className={`absolute inset-0 m-auto w-[16px] h-[16px] fill-current translate-x-[1px] transition-[opacity,transform] duration-200 ease-out ${
+                      isPlaying ? 'opacity-0 scale-50 -rotate-90' : 'opacity-100 scale-100 rotate-0'
+                    }`}
+                  />
+                </span>
               )}
             </button>
             <button onClick={onNext} className="icon-btn w-9 h-9 !text-white/90" title="下一首">
@@ -258,13 +276,18 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             >
               <span className={quality === 'high' || quality === 'flac' ? 'text-amber-200' : ''}>{qLabel}</span>
             </button>
-            {qualityOpen && qualityMenuPos && (
+            {qualityMounted && qualityMenuPos && (
               <Overlay>
               <div
                 ref={qualityMenuRef}
                 role="menu"
-                className="ly-menu fixed z-50 w-[176px] rounded-[16px] p-1.5 anim-pop"
-                style={{ right: qualityMenuPos.right, bottom: qualityMenuPos.bottom }}
+                className="ly-menu fixed z-50 w-[176px] rounded-[16px] p-1.5"
+                style={
+                  {
+                    right: qualityMenuPos.right,
+                    bottom: qualityMenuPos.bottom,
+                  } as React.CSSProperties
+                }
               >
                 <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-semibold text-white/40">播放音质</div>
                 {[...QUALITY_ORDER].reverse().map((q) => {

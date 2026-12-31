@@ -78,12 +78,110 @@ function glareOf(sat: number, light: number): number {
   return clamp((impact - 0.56) / 0.4, 0, 1);
 }
 
-/** 深色主题氛围色：尽量保留封面色彩（暗部仍可辨认出色相），刺眼时才自动降低饱和度并微微抬亮 */
-function darkTint(h: number, rawSat: number, rawLight: number): RGB {
-  const glare = glareOf(rawSat, rawLight);
-  const sat = clamp(rawSat * 1.08, 0.42, 0.74) * (1 - glare * 0.34);
-  const light = 0.255 + glare * 0.03;
-  return hslToRgb(h, sat, light);
+/* ---------- OKLCH（感知均匀色彩空间）：深色氛围色在这里生成 ----------
+   旧做法直接在 HSL 里给一个固定的 L=0.255 和最低 S=0.42，红色 / 橙色这类高彩度封面
+   会得到一大片很浓的暗红，铺满整屏就刺眼。改到 OKLCH 后可以分开控制「明度」和「彩度」：
+   明度固定在暗部，彩度压到很低并设上限，红色等暖色再额外收一档 —— 无论什么封面，
+   都只是同一间暗房里换了不同颜色的微弱灯光。 */
+type OKLCH = { l: number; c: number; h: number };
+
+function srgbToLinear(v: number): number {
+  const n = v / 255;
+  return n <= 0.04045 ? n / 12.92 : Math.pow((n + 0.055) / 1.055, 2.4);
+}
+
+function linearToSrgb(v: number): number {
+  const n = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(Math.max(0, v), 1 / 2.4) - 0.055;
+  return Math.round(clamp(n, 0, 1) * 255);
+}
+
+function oklabToLinear(L: number, a: number, b: number): [number, number, number] {
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+}
+
+function rgbToOklch(r: number, g: number, b: number): OKLCH {
+  const lr = srgbToLinear(r);
+  const lg = srgbToLinear(g);
+  const lb = srgbToLinear(b);
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  const C = Math.sqrt(a * a + bb * bb);
+  let H = (Math.atan2(bb, a) * 180) / Math.PI;
+  if (H < 0) H += 360;
+  return { l: L, c: C, h: H };
+}
+
+/** OKLCH → sRGB；若超出色域就逐步降低彩度（宁可更灰，也不裁切偏色） */
+function oklchToRgb(L: number, C: number, H: number): RGB {
+  const hr = (H * Math.PI) / 180;
+  const cos = Math.cos(hr);
+  const sin = Math.sin(hr);
+  let c = C;
+  for (let i = 0; i < 16; i++) {
+    const [r, g, b] = oklabToLinear(L, c * cos, c * sin);
+    if (r >= -0.0005 && r <= 1.0005 && g >= -0.0005 && g <= 1.0005 && b >= -0.0005 && b <= 1.0005) {
+      return [linearToSrgb(r), linearToSrgb(g), linearToSrgb(b)];
+    }
+    c *= 0.93;
+  }
+  const [r, g, b] = oklabToLinear(L, 0, 0);
+  return [linearToSrgb(r), linearToSrgb(g), linearToSrgb(b)];
+}
+
+const oklchOfHsl = (h: number, s: number, l: number): OKLCH => rgbToOklch(...hslToRgb(h, s, l));
+
+/** 带符号的色相差（-180 ~ 180） */
+function signedHueDelta(from: number, to: number): number {
+  return ((to - from + 540) % 360) - 180;
+}
+
+/**
+ * 深色主题氛围色：
+ * - 明度固定在暗部偏中（主色 0.36 / 辅色 0.322，OKLCH L），不再跟着封面忽明忽暗；
+ * - 彩度压到源色的 50%，上限：暖色（OKLCH 色相 12°–82°，红 / 橙 / 金）0.058，其余 0.076；
+ *   暖色自动再抬一点明度并收敛一档，视觉上更接近「暗红光晕」而不是「警报灯」；
+ * - 无彩色封面给一点点最低彩度，保住微弱色相但不至于变成灰片。
+ */
+function darkTint(src: OKLCH, lightness: number, chromaScale = 1): RGB {
+  const base = (src.h + 360) % 360;
+  const warm = base >= 12 && base <= 82;
+  const cCap = warm ? 0.058 : 0.076;
+  const c = clamp(src.c * 0.5 * chromaScale, 0.02, cCap) * (warm ? 0.86 : 1);
+  return oklchToRgb(lightness + (warm ? 0.014 : 0), c, base);
+}
+
+function makePalette(h1: number, s1: number, l1: number, h2: number, s2: number, l2: number): CoverColors {
+  const pSrc = oklchOfHsl(h1, s1, l1);
+  const sSrc = oklchOfHsl(h2, s2, l2);
+  // 深色辅色只允许和主色相差 ±16°：两个光团读起来是同一盏灯的不同角落，
+  // 而不是紫 + 青 / 粉 + 橙那种双色相糖果渐变（浅色主题仍沿用原提取结果）
+  const delta = signedHueDelta(pSrc.h, sSrc.h);
+  const clamped = Math.abs(delta) > 16 ? Math.sign(delta || 1) * 16 : delta;
+  const sAdj: OKLCH = { ...sSrc, h: (pSrc.h + clamped + 360) % 360 };
+  return {
+    primary: toRgbTriple(darkTint(pSrc, 0.36)),
+    secondary: toRgbTriple(darkTint(sAdj, 0.322, 0.86)),
+    lightPrimary: toRgbTriple(lightTint(h1, s1, l1)),
+    lightSecondary: toRgbTriple(lightTint(h2, s2, l2, 0.03)),
+    darkMenu: toRgbTriple(surfaceTint(pSrc, 0.318, 1, 'dark')),
+    darkMenu2: toRgbTriple(surfaceTint(sAdj, 0.286, 0.9, 'dark')),
+    lightMenu: toRgbTriple(surfaceTint(pSrc, 0.965, 1, 'light')),
+    lightMenu2: toRgbTriple(surfaceTint(sAdj, 0.94, 0.9, 'light')),
+  };
 }
 
 /** 浅色主题氛围色：明显可辨的粉彩，刺眼时自动收敛饱和度并把明度抬高一点 */
@@ -95,37 +193,21 @@ function lightTint(h: number, rawSat: number, rawLight: number, lift = 0): RGB {
 }
 
 /**
- * 二级菜单 / 弹层表面色（参考 Material You tonal surface）：
- * 只借用封面主 / 辅色相，饱和度克制、明度按主题分层：
- * - 浅色：高明度瓷白（L≈0.94）带封面淡彩，比粉彩大背景明显更亮、更「收」，不会跟背景糊成一片；
- * - 深色：提亮一档的暗面（L≈0.245 → 0.205）带低饱和封面色相，比大背景更浅、更有体积感，边界靠描边和投影分开；
- * - 高饱和霓虹封面同样按刺眼度收敛饱和度，避免菜单变成荧光色块。
+ * 右键菜单 / 弹层 / 下拉表面色：和背景氛围色共用同一套 OKLCH 约束，不再走旧的多色相提取：
+ * - 与氛围色同一色相族（辅色同样被夹在主色 ±16° 内，不会出现棕 + 紫的双色相渐变）；
+ * - 彩度同样压到很低并设上限（暖色再收一档），只是比背景光晕的明度更暗 / 更亮一点，形成「抬高的一层」；
+ * - 深色：比页面底色略亮一档的暗面（L≈0.318 / 0.286）；浅色：带极淡封面色相的瓷白（L≈0.965 / 0.94）。
  */
-function menuSurface(h: number, rawSat: number, rawLight: number, layer: 0 | 1, theme: 'light' | 'dark'): RGB {
-  const glare = glareOf(rawSat, rawLight);
+function surfaceTint(src: OKLCH, lightness: number, chromaScale = 1, theme: 'dark' | 'light' = 'dark'): RGB {
+  const base = (src.h + 360) % 360;
   if (theme === 'light') {
-    const sat = clamp(rawSat * (layer ? 0.78 : 0.84), layer ? 0.42 : 0.46, layer ? 0.56 : 0.6) * (1 - glare * 0.28);
-    const light = (layer ? 0.914 : 0.943) + glare * (layer ? 0 : 0.01);
-    return hslToRgb(h, sat, light);
+    const c = clamp(src.c * 0.085 * chromaScale, 0.004, 0.012);
+    return oklchToRgb(lightness, c, base);
   }
-  // 深色表面比大背景亮一档（L≈0.245 → 0.205）、饱和度更低：形成「抬高的一层」，
-  // 即使背后正好是同色系的封面/卡片，也靠明度差 + 描边 + 模糊区分开，不会糊在一起
-  const sat = clamp(rawSat * (layer ? 0.46 : 0.52), layer ? 0.22 : 0.26, layer ? 0.34 : 0.38) * (1 - glare * 0.25);
-  const light = (layer ? 0.205 : 0.245) + glare * 0.015;
-  return hslToRgb(h, sat, light);
-}
-
-function makePalette(h1: number, s1: number, l1: number, h2: number, s2: number, l2: number): CoverColors {
-  return {
-    primary: toRgbTriple(darkTint(h1, s1, l1)),
-    secondary: toRgbTriple(darkTint(h2, s2, l2)),
-    lightPrimary: toRgbTriple(lightTint(h1, s1, l1)),
-    lightSecondary: toRgbTriple(lightTint(h2, s2, l2, 0.03)),
-    darkMenu: toRgbTriple(menuSurface(h1, s1, l1, 0, 'dark')),
-    darkMenu2: toRgbTriple(menuSurface(h2, s2, l2, 1, 'dark')),
-    lightMenu: toRgbTriple(menuSurface(h1, s1, l1, 0, 'light')),
-    lightMenu2: toRgbTriple(menuSurface(h2, s2, l2, 1, 'light')),
-  };
+  const warm = base >= 12 && base <= 82;
+  const cCap = warm ? 0.04 : 0.052;
+  const c = clamp(src.c * 0.32 * chromaScale, 0.012, cCap) * (warm ? 0.86 : 1);
+  return oklchToRgb(lightness, c, base);
 }
 
 /** 无封面 / 封面无彩色时的默认色板：暗梅紫 → 粉彩藕粉 */
@@ -246,30 +328,87 @@ export async function extractCoverColors(coverUrl: string, timeoutMs = 5000): Pr
   return null;
 }
 
-/** 把双主题色板写到根元素 CSS 变量；传 null 则恢复默认氛围色。
- *  `wash` 为取色浓度（0..1，0.5 为默认观感）：越小浮层表面越接近中性灰，越大越贴近封面淡彩。 */
-export function applyCoverColors(colors: CoverColors | null, wash = 1): void {
-  const root = document.documentElement;
-  const c = colors || FALLBACK_COVER_COLORS;
-  root.style.setProperty('--cover-rgb', c.primary);
-  root.style.setProperty('--cover-rgb-2', c.secondary);
-  root.style.setProperty('--cover-light-rgb', c.lightPrimary);
-  root.style.setProperty('--cover-light-rgb-2', c.lightSecondary);
-  // 二级菜单 / 弹层的取色表面：按取色浓度在中性灰 ↔ 封面淡彩之间插值
-  const w = Math.min(1, Math.max(0, Number.isFinite(wash) ? wash : 1));
-  root.style.setProperty('--menu-dark-rgb', mixTriple(c.darkMenu, w));
-  root.style.setProperty('--menu-dark-rgb-2', mixTriple(c.darkMenu2, w));
-  root.style.setProperty('--menu-light-rgb', mixTriple(c.lightMenu, w));
-  root.style.setProperty('--menu-light-rgb-2', mixTriple(c.lightMenu2, w));
+type Triple = [number, number, number];
+
+const COVER_VAR_KEYS = [
+  '--cover-rgb',
+  '--cover-rgb-2',
+  '--cover-light-rgb',
+  '--cover-light-rgb-2',
+  '--menu-dark-rgb',
+  '--menu-dark-rgb-2',
+  '--menu-light-rgb',
+  '--menu-light-rgb-2',
+] as const;
+
+function parseTriple(triple: string): Triple {
+  const parts = triple.split(',').map((s) => Number(s.trim()));
+  return parts.length === 3 && parts.every((v) => Number.isFinite(v)) ? [parts[0], parts[1], parts[2]] : [0, 0, 0];
 }
 
+const formatTriple = (t: Triple) => `${Math.round(t[0])}, ${Math.round(t[1])}, ${Math.round(t[2])}`;
+
 /** 把 "r, g, b" 按强度 w 向「同亮度中性灰」插值：w=1 原色，w=0 纯灰 */
-function mixTriple(triple: string, w: number): string {
-  const parts = triple.split(',').map((s) => Number(s.trim()));
-  if (parts.length !== 3 || parts.some((v) => !Number.isFinite(v))) return triple;
-  const [r, g, b] = parts;
+function mixTriple(triple: string, w: number): Triple {
+  const [r, g, b] = parseTriple(triple);
   // 用感知亮度（Rec.709）求中性灰，避免深色被拉成过灰的中间调
   const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  const mix = (v: number) => Math.round(y + (v - y) * w);
-  return `${mix(r)}, ${mix(g)}, ${mix(b)}`;
+  return [y + (r - y) * w, y + (g - y) * w, y + (b - y) * w];
 }
+
+let tweenRaf = 0;
+let currentVars: Record<string, Triple> | null = null;
+
+/** 把双主题色板写到根元素 CSS 变量；传 null 则恢复默认氛围色。
+ *  `wash` 为取色浓度（0..1，0.5 为默认观感）：越小，浮层表面越接近中性灰，越大越贴近封面淡彩。
+ *  `durationMs > 0` 时从当前颜色平滑过渡到目标色（换歌时像灯光慢慢变色）；0 则立即生效。 */
+export function applyCoverColors(colors: CoverColors | null, wash = 1, durationMs = 0): void {
+  const root = document.documentElement;
+  const c = colors || FALLBACK_COVER_COLORS;
+  const w = Math.min(1, Math.max(0, Number.isFinite(wash) ? wash : 1));
+  const target: Record<string, Triple> = {
+    '--cover-rgb': parseTriple(c.primary),
+    '--cover-rgb-2': parseTriple(c.secondary),
+    '--cover-light-rgb': parseTriple(c.lightPrimary),
+    '--cover-light-rgb-2': parseTriple(c.lightSecondary),
+    '--menu-dark-rgb': mixTriple(c.darkMenu, w),
+    '--menu-dark-rgb-2': mixTriple(c.darkMenu2, w),
+    '--menu-light-rgb': mixTriple(c.lightMenu, w),
+    '--menu-light-rgb-2': mixTriple(c.lightMenu2, w),
+  };
+  if (tweenRaf) {
+    cancelAnimationFrame(tweenRaf);
+    tweenRaf = 0;
+  }
+  const reduce =
+    typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const from = currentVars;
+  const write = (vars: Record<string, Triple>) => {
+    for (const key of COVER_VAR_KEYS) root.style.setProperty(key, formatTriple(vars[key] || target[key]));
+    currentVars = vars;
+  };
+  if (!from || durationMs <= 0 || reduce) {
+    write(target);
+    return;
+  }
+  const startedAt = performance.now();
+  const frame = (now: number) => {
+    const t = Math.min(1, Math.max(0, (now - startedAt) / durationMs));
+    const e = 0.5 - 0.5 * Math.cos(Math.PI * t); // 正弦缓入缓出：起止都没有突变
+    const next: Record<string, Triple> = {};
+    for (const key of COVER_VAR_KEYS) {
+      const a = from[key] || target[key];
+      const b = target[key];
+      next[key] = [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e, a[2] + (b[2] - a[2]) * e];
+    }
+    write(next);
+    if (t < 1) {
+      tweenRaf = requestAnimationFrame(frame);
+    } else {
+      tweenRaf = 0;
+      write(target);
+    }
+  };
+  tweenRaf = requestAnimationFrame(frame);
+}
+

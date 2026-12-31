@@ -21,6 +21,7 @@ import {
 import { Playlist, Song } from '../types';
 import { AlbumArt } from '../components/AlbumArt';
 import { MediaCard } from '../components/MediaCard';
+import { PageHeader } from '../components/PageHeader';
 import { LtUiState, normalizeRoomCode } from '../hooks/useListenTogether';
 
 interface ListenTogetherPageProps {
@@ -183,10 +184,8 @@ export const ListenTogetherPage: React.FC<ListenTogetherPageProps> = ({
   if (!inRoom) {
     const canJoin = codeInput.length === 6;
     return (
-      <div className="pb-8 anim-fade-up">
-        <div className="pt-0.5 pb-6 flex items-baseline gap-3 flex-wrap">
-          <h1 className="text-[32px] xl:text-[36px] font-extrabold tracking-[-0.035em] leading-none text-white">一起听</h1>
-        </div>
+      <div className="pb-8">
+        <PageHeader title="一起听" />
 
         {/* 操作卡片 */}
         <div className="grid gap-4 lg:grid-cols-2">
@@ -320,33 +319,37 @@ export const ListenTogetherPage: React.FC<ListenTogetherPageProps> = ({
   const onlineCount = members.length;
 
   return (
-    <div className="pb-8 anim-fade-up">
-      {/* 顶栏 */}
-      <div className="pt-1 pb-4 flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-3 flex-wrap">
-          <h1 className="text-[32px] xl:text-[36px] font-extrabold tracking-[-0.035em] leading-none text-white">一起听</h1>
-          <AvatarRow people={memberPeople} size={28} />
-        </div>
-        <div className="flex items-center gap-2">
-          <span
-            className={`inline-flex items-center gap-1 px-2.5 py-[4px] rounded-full text-[11px] font-bold ${
-              isHost ? 'ok-badge' : 'bg-white/[0.08] border border-white/12 text-white/70'
-            }`}
-          >
-            {isHost && <Crown className="w-3 h-3" />}
-            {isHost ? '房主' : '听众'}
+    <div className="pb-8">
+      <PageHeader
+        title="一起听"
+        subtitle={
+          <span className="flex items-center gap-2">
+            <AvatarRow people={memberPeople} size={18} />
+            <span>{onlineCount} 人在房间里同步听歌</span>
           </span>
-          {connPill}
-          <button
-            onClick={onLeave}
-            className="chip h-8 px-3.5 text-[12px] font-semibold hover:text-rose-300"
-            title={isHost ? '结束房间，所有人都会退出一起听' : '离开房间，不影响本地继续播放'}
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            {isHost ? '结束一起听' : '离开房间'}
-          </button>
-        </div>
-      </div>
+        }
+        actions={
+          <>
+            <span
+              className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11px] font-bold shrink-0 ${
+                isHost ? 'ok-badge' : 'bg-white/[0.08] border border-white/12 text-white/70'
+              }`}
+            >
+              {isHost && <Crown className="w-3 h-3" />}
+              {isHost ? '房主' : '听众'}
+            </span>
+            {connPill}
+            <button
+              onClick={onLeave}
+              className="chip h-9 px-3.5 text-[12.5px] font-semibold hover:text-rose-300"
+              title={isHost ? '结束房间，所有人都会退出一起听' : '离开房间，不影响本地继续播放'}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              {isHost ? '结束一起听' : '离开房间'}
+            </button>
+          </>
+        }
+      />
 
       {/* 房间码 */}
       <section className="relative overflow-hidden rounded-[22px] lg-inset p-5 flex flex-col md:flex-row md:items-center gap-4 md:gap-6">

@@ -12,12 +12,17 @@ interface MediaCardProps {
   onPlay?: () => void;
   /** overlay：标题叠在封面底部渐变上（Apple Music 主页横排大卡）；below：封面下放标题（资料库网格） */
   variant?: 'below' | 'overlay';
+  /** 跨页共享元素 key（默认 m:<id>）：与集合页头图 data-vt-shared 匹配，切页时封面平滑过渡 */
+  vtKey?: string;
 }
 
-export const MediaCard: React.FC<MediaCardProps> = ({ id, title, subtitle, coverUrl, badge, onOpen, onPlay, variant = 'below' }) => {
+export const MediaCard: React.FC<MediaCardProps> = ({ id, title, subtitle, coverUrl, badge, onOpen, onPlay, variant = 'below', vtKey }) => {
+  const sharedKey = `m:${vtKey ?? id}`;
   if (variant === 'overlay') {
     return (
       <div
+        data-vt-key={sharedKey}
+        data-vt-shared={sharedKey}
         className="group keep-white relative aspect-[4/3] rounded-[12px] overflow-hidden cursor-pointer select-none"
         onClick={onOpen}
       >
@@ -54,8 +59,8 @@ export const MediaCard: React.FC<MediaCardProps> = ({ id, title, subtitle, cover
   }
 
   return (
-    <div className="group cursor-pointer select-none" onClick={onOpen}>
-      <div className="relative aspect-square rounded-[12px] overflow-hidden">
+    <div className="group cursor-pointer select-none" onClick={onOpen} data-vt-key={sharedKey}>
+      <div data-vt-shared={sharedKey} className="relative aspect-square rounded-[12px] overflow-hidden">
         <AlbumArt
           src={coverUrl}
           seed={id}

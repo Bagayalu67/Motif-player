@@ -1,7 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
+import { DockTitleContext } from './components/PageHeader';
+import type { DockTitle } from './components/PageHeader';
+import { umbrellaProgress } from './motion/umbrella';
 import { PlayerBar } from './components/PlayerBar';
+import { BackdropEcho } from './components/BackdropEcho';
+import { prefersReducedMotion } from './motion/reducedMotion';
+import { installPressFeedback } from './motion/press';
 import { QueuePanel } from './components/QueuePanel';
 import { setOverlayHost } from './components/Overlay';
 import { SongContextMenu } from './components/SongContextMenu';
@@ -243,6 +250,159 @@ async function readClipboardText(): Promise<string> {
   }
 }
 
+type ViewTransitionDocument = Document & {
+  startViewTransition?: (cb: () => void | Promise<void>) => { finished: Promise<void> };
+};
+
+/** 导航方向：同级切 tab / 进入集合 / 返回上一层，对应三套转场语言 */
+type NavDir = 'tab' | 'forward' | 'back';
+
+let vtToken = 0;
+/** 当前已应用到 <html data-theme> 的外观（'dark' | 'light'）；首次应用/相同外观不做圆形过渡 */
+let appliedTheme: string | null = null;
+/** 最近一次 pointerdown 命中的带 key 模块（卡片 / 集合头图），用于页面切换时让两页共有的模块平滑过渡 */
+let pendingShared: { el: HTMLElement; key: string } | null = null;
+
+export function rememberVtCover(target: EventTarget | null): void {
+  const t = target as Element | null;
+  if (!t || typeof t.closest !== 'function') {
+    pendingShared = null;
+    return;
+  }
+  if (t.closest('[data-no-vt]')) {
+    pendingShared = null;
+    return;
+  }
+  const host = t.closest('[data-vt-key], [data-vt-shared]') as HTMLElement | null;
+  // 卡片内部的功能按钮（播放 / 收藏等）不触发共享元素过渡；
+  // 只有按钮自身就是卡片入口（带 data-vt-key，如艺人卡片）时才允许
+  const btn = t.closest('button') as HTMLElement | null;
+  if (!host || (btn && !btn.hasAttribute('data-vt-key'))) {
+    pendingShared = null;
+    return;
+  }
+  const key = host.getAttribute('data-vt-key') || host.getAttribute('data-vt-shared');
+  const el = (host.matches('[data-vt-shared]') ? host : host.querySelector('[data-vt-shared]')) as HTMLElement | null;
+  pendingShared = key && el ? { el, key } : null;
+}
+
+/** 在文档里按 key 找共享元素（取第一个可见的；同名元素只命名一个，避免 view-transition-name 冲突） */
+function findSharedByKey(key: string, exclude?: Element | null): HTMLElement | null {
+  const all = Array.from(document.querySelectorAll<HTMLElement>('[data-vt-shared]'));
+  for (const el of all) {
+    if (el === exclude) continue;
+    if (el.getAttribute('data-vt-shared') !== key) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) continue;
+    return el;
+  }
+  return null;
+}
+
+/** 集合页 ↔ 集合页（艺人页 → 专辑页 / 专辑页 → 艺人页）时头图位置不变，直接让旧头图 FLIP 成新头图 */
+const COLLECTION_CARRY = '\u0000collection-cover';
+
+/** 页面切换统一走 View Transitions API，并按方向区分：
+ *  - tab：新页 6px 上浮淡入 + 旧页后段淡出（主滚动区命名快照，侧栏 / 播放条不动）；
+ *  - forward（进集合）：整屏交叉 + 两页共有的模块（被点中的卡片封面 ↔ 集合头图，按 data-vt-shared 的 key 匹配）FLIP 过去；
+ *  - back：新页自左滑入、旧页向右退出 + 集合头图 FLIP 回来源页的卡片封面（来源页也是集合页时 FLIP 到它的头图）。
+ *  连续点击时新转场会自动跳过旧的（skipTransition），不会排队卡顿。 */
+function withPageTransition(run: () => void, dir: NavDir = 'tab', carryCover = false): void {
+  const doc = document as ViewTransitionDocument;
+  const root = document.documentElement;
+  if (!doc.startViewTransition || prefersReducedMotion()) {
+    run();
+    return;
+  }
+  const token = ++vtToken;
+  let srcEl: HTMLElement | null = null;
+  let sharedKey: string | null = null;
+  if (dir === 'forward') {
+    const hit = pendingShared as { el: HTMLElement; key: string } | null;
+    if (hit && hit.el.isConnected && hit.el.getBoundingClientRect().width >= 4) {
+      srcEl = hit.el;
+      sharedKey = hit.key;
+    } else if (carryCover) {
+      const el = document.querySelector('[data-collection-cover]') as HTMLElement | null;
+      if (el && el.getBoundingClientRect().width >= 4) {
+        srcEl = el;
+        sharedKey = COLLECTION_CARRY;
+      }
+    }
+  } else if (dir === 'back') {
+    // 从集合页返回：旧页的集合头图与来源页的卡片封面（或另一个集合页的头图）共享过渡
+    const el = document.querySelector('[data-collection-cover]') as HTMLElement | null;
+    const k = el?.getAttribute('data-vt-shared');
+    if (el && k) {
+      srcEl = el;
+      sharedKey = k;
+    }
+  }
+  pendingShared = null;
+  let namedDest: HTMLElement | null = null;
+
+  const cleanup = () => {
+    if (vtToken === token && root.dataset.vt === dir) delete root.dataset.vt;
+    if (srcEl) srcEl.style.viewTransitionName = '';
+    if (namedDest) namedDest.style.viewTransitionName = '';
+  };
+
+  try {
+    root.dataset.vt = dir;
+    if (srcEl) srcEl.style.viewTransitionName = 'vt-cover';
+    const transition = doc.startViewTransition(() => {
+      flushSync(run);
+      if (sharedKey) {
+        let dest: HTMLElement | null = null;
+        if (sharedKey === COLLECTION_CARRY) {
+          dest = document.querySelector('[data-collection-cover]') as HTMLElement | null;
+        } else {
+          dest = findSharedByKey(sharedKey, srcEl);
+          if (!dest && dir === 'back') dest = document.querySelector('[data-collection-cover]') as HTMLElement | null;
+        }
+        if (dest && dest !== srcEl) {
+          namedDest = dest;
+          dest.style.viewTransitionName = 'vt-cover';
+        }
+      }
+    });
+    transition.finished.finally(cleanup);
+  } catch {
+    cleanup();
+    run();
+  }
+}
+
+/** 深浅模式切换：整窗一张快照，新主题从屏幕正中心以圆形范围（clip-path circle）扩展铺满全屏。
+ *  圆半径按窗口对角线取（中心到最远角），写在 --vt-reveal-r 上交给 CSS 关键帧；所有命名快照关掉，
+ *  让侧栏 / 播放条 / 弹窗和主内容一起被圆形裁切。方向（转深 / 转浅）由新主题快照本身决定。 */
+let themeVtToken = 0;
+function withThemeTransition(apply: () => void): void {
+  const doc = document as ViewTransitionDocument;
+  const root = document.documentElement;
+  if (!doc.startViewTransition || prefersReducedMotion()) {
+    apply();
+    return;
+  }
+  const token = ++themeVtToken;
+  const radius = Math.ceil(Math.hypot(window.innerWidth, window.innerHeight) / 2) + 2;
+  root.style.setProperty('--vt-reveal-r', `${radius}px`);
+  const cleanup = () => {
+    root.style.removeProperty('--vt-reveal-r');
+    if (themeVtToken === token && root.dataset.vt === 'theme') delete root.dataset.vt;
+  };
+  try {
+    root.dataset.vt = 'theme';
+    const transition = doc.startViewTransition(() => {
+      apply();
+    });
+    transition.finished.finally(cleanup);
+  } catch {
+    cleanup();
+    apply();
+  }
+}
+
 export const App: React.FC = () => {
   // ---------- navigation ----------
   const [loc, setLoc] = useState<Loc>({ page: 'home', collection: null });
@@ -254,10 +414,17 @@ export const App: React.FC = () => {
   const goto = useCallback((next: Loc) => {
     const cur = locRef.current;
     if (cur.page === next.page && cur.collection === next.collection) return;
-    setPast((p) => [...p.slice(-19), cur]);
-    setFuture([]);
-    locRef.current = next;
-    setLoc(next);
+    // 侧栏 / 页面导航一律用 tab（右侧滑入淡入）；只有进入新的集合页才用 forward 的封面 FLIP。
+    // 返回上一层由 goBack 单独走 back。
+    const dir: NavDir = next.collection && next.collection !== cur.collection ? 'forward' : 'tab';
+    const carryCover =
+      dir === 'forward' && Boolean(cur.collection) && Boolean(next.collection) && next.collection?.kind !== 'albums';
+    withPageTransition(() => {
+      setPast((p) => [...p.slice(-19), cur]);
+      setFuture([]);
+      locRef.current = next;
+      setLoc(next);
+    }, dir, carryCover);
   }, []);
 
   const navigate = useCallback(
@@ -275,25 +442,41 @@ export const App: React.FC = () => {
   );
 
   const goBack = useCallback(() => {
-    setPast((p) => {
-      if (!p.length) return p;
-      const prev = p[p.length - 1];
-      setFuture((f) => [locRef.current, ...f].slice(0, 20));
-      locRef.current = prev;
-      setLoc(prev);
-      return p.slice(0, -1);
-    });
-  }, []);
+    if (!past.length) return;
+    withPageTransition(() => {
+      setPast((p) => {
+        if (!p.length) return p;
+        const prev = p[p.length - 1];
+        setFuture((f) => [locRef.current, ...f].slice(0, 20));
+        locRef.current = prev;
+        setLoc(prev);
+        return p.slice(0, -1);
+      });
+    }, 'back');
+  }, [past.length]);
 
   const goForward = useCallback(() => {
-    setFuture((f) => {
-      if (!f.length) return f;
-      const next = f[0];
-      setPast((p) => [...p, locRef.current]);
-      locRef.current = next;
-      setLoc(next);
-      return f.slice(1);
-    });
+    if (!future.length) return;
+    const nextLoc = future[0];
+    const carryCover = Boolean(locRef.current.collection) && Boolean(nextLoc?.collection) && nextLoc?.collection?.kind !== 'albums';
+    withPageTransition(() => {
+      setFuture((f) => {
+        if (!f.length) return f;
+        const next = f[0];
+        setPast((p) => [...p, locRef.current]);
+        locRef.current = next;
+        setLoc(next);
+        return f.slice(1);
+      });
+    }, 'forward', carryCover);
+  }, [future.length]);
+
+  // 全局按压反馈（弹簧下沉 / 回弹）与「点中的封面」记录（进入集合时做 FLIP）
+  useEffect(() => {
+    installPressFeedback();
+    const onDown = (e: PointerEvent) => rememberVtCover(e.target);
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
   }, []);
 
   const activePage = loc.page;
@@ -424,6 +607,9 @@ export const App: React.FC = () => {
   const mainRef = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  /** 顶栏吸顶标题（当前页面的图标 + 标题，由 PageHeader 登记）与是否已收进顶栏 */
+  const [dockTitle, setDockTitle] = useState<DockTitle | null>(null);
+  const [heroDocked, setHeroDocked] = useState(false);
 
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -3421,14 +3607,15 @@ export const App: React.FC = () => {
     const cover = player.currentSong?.coverUrl;
     if (!cover) {
       coverColorsRef.current = null;
-      applyCoverColors(null, menuWash);
+      applyCoverColors(null, menuWash, 600);
       return;
     }
     let cancelled = false;
     extractCoverColors(cover).then((colors) => {
       if (cancelled) return;
       coverColorsRef.current = colors;
-      applyCoverColors(colors, menuWash);
+      // 换歌：色板用约 0.9s 正弦缓动过渡，像灯光慢慢换色而不是一帧跳变
+      applyCoverColors(colors, menuWash, 900);
     });
     return () => {
       cancelled = true;
@@ -3443,6 +3630,7 @@ export const App: React.FC = () => {
   }, [menuWash]);
 
   // ---------- 外观主题：深色模式开关（默认跟随系统） ----------
+  // 首次应用直接生效；之后每次深浅互换都走「屏幕中心圆形向外扩展」的 View Transition
   useEffect(() => {
     const mode = settings.themeMode || 'system';
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -3451,10 +3639,20 @@ export const App: React.FC = () => {
       document.documentElement.dataset.theme = resolved;
       document.documentElement.style.colorScheme = resolved;
     };
-    apply();
+    const run = () => {
+      const resolved = mode === 'system' ? (mq.matches ? 'dark' : 'light') : mode;
+      const prev = appliedTheme;
+      appliedTheme = resolved;
+      if (prev === null || prev === resolved) {
+        apply();
+        return;
+      }
+      withThemeTransition(apply);
+    };
+    run();
     if (mode !== 'system') return;
-    mq.addEventListener('change', apply);
-    return () => mq.removeEventListener('change', apply);
+    mq.addEventListener('change', run);
+    return () => mq.removeEventListener('change', run);
   }, [settings.themeMode]);
 
   // ---------- 界面缩放（80%–125%）：主窗口 Chromium 缩放，高分屏可调大 / 调小 ----------
@@ -3800,7 +3998,16 @@ export const App: React.FC = () => {
   const handleMainScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const next = el.scrollTop > 360;
+    const st = el.scrollTop;
+    // 页头收拢进度：统一页头总高 100px（范围 104），集合页大头图用 data-hero-range 指定更长行程
+    const heroEl = el.querySelector<HTMLElement>('[data-hero-range]');
+    const range = Math.max(48, Number(heroEl?.dataset.heroRange) || 104);
+    const p = Math.min(1, Math.max(0, st / range));
+    el.style.setProperty('--hero-p', p.toFixed(4));
+    el.style.setProperty('--hero-art', umbrellaProgress(p).toFixed(4));
+    const docked = p >= 0.5;
+    setHeroDocked((prev) => (prev === docked ? prev : docked));
+    const next = st > 360;
     setShowScrollTop((prev) => (prev === next ? prev : next));
   }, []);
 
@@ -3808,11 +4015,17 @@ export const App: React.FC = () => {
     scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  // reset scroll position on navigation / new search
-  useEffect(() => {
+  // reset scroll position on navigation / new search（布局阶段同步复位，避免新页快照仍带着上一页的收拢状态）
+  useLayoutEffect(() => {
     if (mainRef.current) mainRef.current.scrollTop = 0;
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    const el = scrollRef.current;
+    if (el) {
+      el.scrollTop = 0;
+      el.style.setProperty('--hero-p', '0');
+      el.style.setProperty('--hero-art', '0');
+    }
     setShowScrollTop(false);
+    setHeroDocked(false);
   }, [loc.page, loc.collection, searchKeyword]);
 
   // ---------- render ----------
@@ -3823,14 +4036,7 @@ export const App: React.FC = () => {
     <div className="app-shell relative h-screen w-screen overflow-clip text-white">
       {/* Dynamic immersive backdrop */}
       <div className="backdrop-root">
-        {backdropCover ? (
-          <div
-            className="backdrop-cover-echo"
-            style={{ backgroundImage: `url("${backdropCover}"), url("kgmedia://image/?url=${encodeURIComponent(backdropCover)}")` }}
-          />
-        ) : (
-          <div className="backdrop-fallback" />
-        )}
+        {backdropCover ? <BackdropEcho src={backdropCover} /> : <div className="backdrop-fallback" />}
         <div className="backdrop-aurora" />
         <div className="backdrop-veil" />
         <div className="grain" />
@@ -3908,13 +4114,16 @@ export const App: React.FC = () => {
               isFullscreen={fullscreen}
               onToggleFullscreen={toggleFullscreen}
               isMaximized={maximized}
+              dock={dockTitle}
+              docked={heroDocked}
             />
 
             <div className="relative flex-1 min-h-0 flex flex-col">
+            <DockTitleContext.Provider value={setDockTitle}>
             <div
               ref={scrollRef}
               onScroll={handleMainScroll}
-              className="flex-1 min-h-0 overflow-y-auto lg-scroll px-5 xl:px-7 pb-4"
+              className="main-scroll flex-1 min-h-0 overflow-y-auto lg-scroll px-5 xl:px-7 pb-4"
             >
             {collection?.kind === 'albums' ? (
               <ArtistAlbumsPage
@@ -4217,6 +4426,7 @@ export const App: React.FC = () => {
               />
             )}
             </div>
+            </DockTitleContext.Provider>
             {showScrollTop && (Boolean(collection) || activePage === 'favorites') && (
               <button
                 type="button"

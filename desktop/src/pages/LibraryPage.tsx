@@ -15,6 +15,8 @@ import {
 import { NewArtistAlbum, Playlist, Song, UserProfile } from '../types';
 import { AlbumArt } from '../components/AlbumArt';
 import { MediaCard } from '../components/MediaCard';
+import { PageHeader } from '../components/PageHeader';
+import { EmptyState } from '../components/EmptyState';
 import type { FollowedArtist } from '../services/kugou';
 
 interface LibraryPageProps {
@@ -188,49 +190,39 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   );
 
   return (
-    <div className="pb-8 anim-fade-up">
-      <div className="pt-0.5 pb-6 flex items-end justify-between gap-6">
-        <div>
-          <div className="flex items-center gap-3">
-            {/* 与左侧栏「资料库」入口保持完全一致：同一枚 Library 图标、同样的紫色底块 */}
-            <div className="w-11 h-11 rounded-[13px] shrink-0 flex items-center justify-center bg-[#5e63e8]">
-              <Library className="w-5 h-5 text-white" />
-            </div>
-            <h1 className="text-[32px] xl:text-[36px] font-extrabold tracking-[-0.035em] leading-none text-white">资料库</h1>
-          </div>
-          <div className="text-[12.5px] font-medium text-white/45 mt-2.5">
-            {user ? `${user.nickname} 的歌单、云盘与最近播放` : '登录后同步你的酷狗概念版歌单'}
-          </div>
-        </div>
-        {user && (
-          <button
-            onClick={onRefreshPlaylists}
-            disabled={playlistsLoading || cloudLoading}
-            className="chip h-9 px-4 mb-0.5 disabled:opacity-60"
-            title="重新同步歌单、云盘与关注"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${playlistsLoading || cloudLoading ? 'animate-spin-slow' : ''}`}
-            />
-            {playlistsLoading || cloudLoading ? '刷新中…' : '刷新'}
-          </button>
-        )}
-      </div>
+    <div className="pb-8">
+      <PageHeader
+        icon={Library}
+        iconBg="bg-gradient-to-br from-[#6f74f2] to-[#5e63e8]"
+        title="资料库"
+        subtitle={user ? `${user.nickname} 的歌单、云盘与最近播放` : '登录后同步你的酷狗概念版歌单'}
+        actions={
+          user ? (
+            <button
+              onClick={onRefreshPlaylists}
+              disabled={playlistsLoading || cloudLoading}
+              className="chip h-9 px-3.5 text-[12.5px] font-semibold disabled:opacity-60"
+              title="重新同步歌单、云盘与关注"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${playlistsLoading || cloudLoading ? 'animate-spin-slow' : ''}`} />
+              {playlistsLoading || cloudLoading ? '刷新中…' : '刷新'}
+            </button>
+          ) : undefined
+        }
+      />
 
       {!user ? (
         <>
-        <div className="mt-2 lg lg-edge rounded-[30px] p-10 flex flex-col items-center text-center">
-          <div className="w-16 h-16 rounded-[22px] bg-gradient-to-br from-[#ff5a6e] to-[#e01b45] flex items-center justify-center shadow-[0_12px_30px_rgba(250,45,72,0.4)]">
-            <LogIn className="w-7 h-7 text-white" />
-          </div>
-          <div className="text-[24px] font-extrabold tracking-[-0.02em] mt-5">登录酷狗概念版，同步你的音乐资料库</div>
-          <div className="text-[13.5px] text-white/50 mt-2.5 max-w-[440px] leading-relaxed">
-            登录后即可同步「我喜欢」、自建歌单与收藏，同时解锁歌曲播放与高品质音质。
-          </div>
-          <button onClick={onOpenLogin} className="btn-accent h-11 px-7 rounded-full text-[14.5px] font-bold mt-6">
-            立即登录
-          </button>
-        </div>
+          <EmptyState
+            accent
+            icon={LogIn}
+            title="登录酷狗概念版，同步你的音乐资料库"
+            desc="登录后即可同步「我喜欢」、自建歌单与收藏，同时解锁歌曲播放与高品质音质。"
+          >
+            <button onClick={onOpenLogin} className="btn-accent h-9 px-5 rounded-full text-[13px] font-bold">
+              立即登录
+            </button>
+          </EmptyState>
           {privateLibrarySection}
         </>
       ) : (
@@ -240,9 +232,13 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             <button
               type="button"
               onClick={onOpenRecent}
+              data-vt-key="m:recent"
               className="group w-full lg-inset rounded-[20px] p-4 flex items-center gap-4 text-left hover:bg-white/[0.05] transition"
             >
-              <div className="relative w-[84px] h-[84px] rounded-[14px] overflow-hidden ring-1 ring-white/10 cover-shadow shrink-0">
+              <div
+                data-vt-shared="m:recent"
+                className="relative w-[84px] h-[84px] rounded-[14px] overflow-hidden ring-1 ring-white/10 cover-shadow shrink-0"
+              >
                 <AlbumArt
                   src={recentCover}
                   fallbackSrcs={recent[0]?.coverUrls}
@@ -364,11 +360,15 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                       key={a.albumId}
                       type="button"
                       onClick={() => onOpenNewAlbum(a)}
+                      data-vt-key={`m:album-${a.albumId}`}
                       className="group shrink-0 w-[148px] text-left"
                       title={`${a.albumName} · ${a.artistName}${a.publishDate ? ` · ${a.publishDate}` : ''}`}
                       data-new-album-card={a.albumId}
                     >
-                      <div className="relative w-[148px] h-[148px] rounded-[16px] overflow-hidden ring-1 ring-white/12 group-hover:ring-white/40 transition cover-shadow">
+                      <div
+                        data-vt-shared={`m:album-${a.albumId}`}
+                        className="relative w-[148px] h-[148px] rounded-[16px] overflow-hidden ring-1 ring-white/12 group-hover:ring-white/40 transition cover-shadow"
+                      >
                         <AlbumArt
                           src={a.coverUrl}
                           seed={a.albumId}
@@ -417,10 +417,14 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                     key={a.id}
                     type="button"
                     onClick={() => onOpenArtist(a)}
+                    data-vt-key={a.singerId ? `m:artist-${a.singerId}` : undefined}
                     className="group shrink-0 w-[84px] flex flex-col items-center text-center"
                     title={a.name}
                   >
-                    <div className="w-[78px] h-[78px] rounded-full overflow-hidden ring-1 ring-white/15 group-hover:ring-white/45 transition cover-shadow">
+                    <div
+                      data-vt-shared={a.singerId ? `m:artist-${a.singerId}` : undefined}
+                      className="w-[78px] h-[78px] rounded-full overflow-hidden ring-1 ring-white/15 group-hover:ring-white/45 transition cover-shadow"
+                    >
                       <AlbumArt
                         src={a.avatar}
                         seed={a.id}

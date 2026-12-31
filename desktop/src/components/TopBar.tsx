@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Minus, Square, X } from 'lucide-react';
+import type { DockTitle } from './PageHeader';
 
 /** 还原窗口图标（最大化后显示）：前后错开的两个圆角窗格，与正常状态的单一方框明显区分 */
 const RestoreWindowIcon: React.FC = () => (
@@ -28,6 +29,10 @@ interface TopBarProps {
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
   isMaximized?: boolean;
+  /** 吸顶标题：页面头部登记的图标 + 标题 */
+  dock?: DockTitle | null;
+  /** 页面滚下去后，标题收进顶栏 */
+  docked?: boolean;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -38,6 +43,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   isFullscreen,
   onToggleFullscreen,
   isMaximized,
+  dock,
+  docked = false,
 }) => {
   return (
     <header className="h-[56px] shrink-0 flex items-center gap-2.5 px-4 app-drag">
@@ -64,8 +71,22 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
       </div>
 
-      {/* 顶栏不再放搜索框：搜索统一从左侧栏进入「搜索」页，在页面里的大输入框输入 */}
-      <div className="flex-1 app-drag" />
+      {/* 吸顶标题：页面滚下去后，图标 + 标题缩进顶栏（未滚动时隐藏） */}
+      <div className="flex-1 min-w-0 flex items-center pl-1.5 app-drag">
+        {dock && (() => {
+          const DockIcon = dock.icon;
+          return (
+            <div className={`top-dock${docked ? ' is-on' : ''}`} aria-hidden={!docked}>
+              {DockIcon ? (
+                <span className={`top-dock-icon ${dock.iconBg || ''}`}>
+                  <DockIcon className="w-3.5 h-3.5 text-white" strokeWidth={2.4} />
+                </span>
+              ) : null}
+              <span className="top-dock-title">{dock.title}</span>
+            </div>
+          );
+        })()}
+      </div>
 
       {/* 应用内圆形窗口按钮：只调用系统窗口 API，最大化 / 最小化过渡由 Windows 原生播放 */}
       <div className="flex items-center app-no-drag">

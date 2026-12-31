@@ -33,6 +33,7 @@ import {
   type CharSpan,
 } from '../utils/lyricKaraoke';
 import { AlbumArt } from './AlbumArt';
+import { useOverlaySpring } from '../motion/useOverlaySpring';
 import { ProgressMarker, Slider } from './Slider';
 import { MoreMenu } from './lyrics/MoreMenu';
 import { ContextMenu, CtxMenuItem } from './ContextMenu';
@@ -385,24 +386,80 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
   const [shareOpen, setShareOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
 
-  // 播放页是一张从下往上翻起、盖住主界面的「卡片」：进出都需要保留 DOM 直到动画结束
-  const [mounted, setMounted] = useState(open);
-  const [phase, setPhase] = useState<'enter' | 'idle' | 'leave'>(open ? 'enter' : 'idle');
-  useEffect(() => {
-    if (open) {
-      setMounted(true);
-      setPhase('enter');
-      const id = window.setTimeout(() => setPhase('idle'), 560);
-      return () => window.clearTimeout(id);
+  // 全屏播放页：整张不透明的 sheet 从屏幕底部缓缓推上来覆盖主界面与播放条（弹簧驱动，可中断、可跟手拖拽），
+  // 收起时沿原路滑下去。不做封面 / 控件的克隆飞行，避免多张图错位、叠影。
+  const dragRef = useRef<{ id: number; y0: number; lastY: number; lastT: number; v: number; active: boolean } | null>(null);
+
+  const {
+    mounted,
+    ref: overlayRef,
+    spring: sheetSpring,
+  } = useOverlaySpring(open, {
+    preset: 'sheet',
+    enterYPct: 100,
+    fade: false,
+  });
+
+  const onSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !open) return;
+    const t = e.target as HTMLElement | null;
+    if (!t || typeof t.closest !== 'function') return;
+    if (t.closest('button, a, input, textarea, select, [role="slider"], [role="menu"], [data-ly-popover], [data-no-drag], .lg-scroll')) return;
+    dragRef.current = { id: e.pointerId, y0: e.clientY, lastY: e.clientY, lastT: performance.now(), v: 0, active: false };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
     }
-    // 无条件进入收起动画：即使上一次翻起动画还没播完就关闭，也能立即原路退回
-    setPhase('leave');
-    const id = window.setTimeout(() => {
-      setMounted(false);
-      setPhase('idle');
-    }, 420);
-    return () => window.clearTimeout(id);
-  }, [open]);
+  };
+
+  const onSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.id !== e.pointerId) return;
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+      dragRef.current = null;
+      return;
+    }
+    const dy = e.clientY - d.y0;
+    if (!d.active) {
+      if (dy < 10) return;
+      d.active = true;
+    }
+    const now = performance.now();
+    const dt = Math.max(1, now - d.lastT);
+    d.v = (e.clientY - d.lastY) / dt;
+    d.lastY = e.clientY;
+    d.lastT = now;
+    const h = window.innerHeight || 800;
+    const sv = sheetSpring.current;
+    if (!sv) return;
+    if (dy < 0) {
+      sv.set(1, 0);
+      return;
+    }
+    // 进度直接由弹簧驱动：apply 里写着 translateY((1-p)*100%)，即 sheet 跟手下移 dy
+    sv.set(Math.max(0, 1 - dy / h), -(d.v / h) * 1000);
+  };
+
+  const endSheetDrag = (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
+    const d = dragRef.current;
+    if (!d || d.id !== e.pointerId) return;
+    dragRef.current = null;
+    if (!d.active) return;
+    const dy = e.clientY - d.y0;
+    const h = window.innerHeight || 800;
+    if (cancelled) {
+      sheetSpring.current?.animateTo(1, { preset: 'sheet' });
+      return;
+    }
+    const flickedDown = d.v > 0.65 && dy > 24;
+    if (dy > h * 0.16 || flickedDown) {
+      // 关闭：open 变 false，退场从当前位置与速度继续把 sheet 送下去，共享模块同时飞回播放条
+      onClose();
+    } else {
+      sheetSpring.current?.animateTo(1, { preset: 'sheet' });
+    }
+  };
 
   const effectiveTime = currentTime + lyricOffset;
   const activeIndex = useMemo(() => {
@@ -912,11 +969,14 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
 
   return (
     <div
+      ref={overlayRef}
       data-native-ctx
       onContextMenu={handleOverlayContextMenu}
-      className={`lyrics-overlay fixed inset-0 z-50 overflow-clip text-white select-none${
-        phase === 'enter' ? ' is-entering' : phase === 'leave' ? ' is-leaving' : ''
-      }`}
+      onPointerDown={onSheetPointerDown}
+      onPointerMove={onSheetPointerMove}
+      onPointerUp={(e) => endSheetDrag(e)}
+      onPointerCancel={(e) => endSheetDrag(e, true)}
+      className="lyrics-overlay fixed inset-0 z-50 overflow-clip text-white select-none"
     >
       {/* Immersive full-bleed backdrop（三层各自挂类名，浅色主题由 index.css 覆写为粉彩底） */}
       <div className="ly-bg-base absolute inset-0 bg-[#08080c]">
@@ -942,7 +1002,7 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
       </button>
 
       <div
-        className="relative z-30 h-full flex items-stretch pr-8 xl:pr-12 pt-16 pb-8"
+        className="ly-stage relative z-30 h-full flex items-stretch pr-8 xl:pr-12 pt-16 pb-8"
         style={{ '--ly-side': 'clamp(280px, 28.2vw, 460px)' } as React.CSSProperties}
         onMouseDown={(e) => {
           if (!(moreOpen || toneOpen)) return;
@@ -960,6 +1020,7 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
         >
           <div
             data-song-id={song?.id}
+            data-ly-cover
             className={`w-full aspect-square rounded-[12px] overflow-hidden cover-shadow ${
               isPlaying ? 'cover-playing' : ''
             }`}
@@ -1058,7 +1119,7 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
               >
                 <MoreHorizontal className="w-[20px] h-[20px]" />
               </button>
-              {moreOpen && song && (
+              {song && (
                 <div className="absolute bottom-[calc(100%+12px)] right-0 z-40" data-ly-popover>
                   <MoreMenu
                     open={moreOpen}

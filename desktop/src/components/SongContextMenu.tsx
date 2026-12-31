@@ -2,6 +2,8 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Copy, Disc3, FolderPlus, Heart, Info, ListPlus, Play, Share2, SkipForward, Trash2, UserRound } from 'lucide-react';
 import { Song } from '../types';
 import { Overlay } from './Overlay';
+import { useOverlaySpring } from '../motion/useOverlaySpring';
+import { MENU_ENTER, MENU_ENTER_SCALE, MENU_EXIT } from '../motion/menus';
 
 interface SongContextMenuProps {
   open: boolean;
@@ -48,8 +50,18 @@ export const SongContextMenu: React.FC<SongContextMenuProps> = ({
   onCopyInfo,
   onShowInfo,
 }) => {
-  const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
+  const { mounted, ref } = useOverlaySpring(open && Boolean(song), {
+    curve: MENU_ENTER,
+    exitCurve: MENU_EXIT,
+    enterScale: MENU_ENTER_SCALE,
+  });
+  // 退场期间父组件会把 song / 坐标清空：缓存最后一次打开时的内容，用来播放退出动画
+  const lastRef = useRef<{ song?: Song; x: number; y: number }>({ song, x, y });
+  if (open && song) lastRef.current = { song, x, y };
+  const shownSong = open ? song : lastRef.current.song;
+  const shownX = open ? x : lastRef.current.x;
+  const shownY = open ? y : lastRef.current.y;
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -78,7 +90,9 @@ export const SongContextMenu: React.FC<SongContextMenuProps> = ({
     };
   }, [open, onClose]);
 
-  if (!open || !song) return null;
+  if (!mounted || !shownSong) return null;
+
+  const popOrigin = `${Math.max(0, Math.min(WIDTH, shownX - pos.left))}px ${Math.max(0, shownY - pos.top)}px`;
 
   const run = (fn: () => void) => {
     onClose();
@@ -106,15 +120,24 @@ export const SongContextMenu: React.FC<SongContextMenuProps> = ({
     <Overlay>
     <div
       ref={ref}
-      className="ly-menu rounded-[20px] p-1.5 anim-pop select-none"
-      style={{ position: 'fixed', left: pos.left, top: pos.top, width: WIDTH, zIndex: 90 }}
+      className="ly-menu rounded-[20px] p-1.5 select-none"
+      style={
+        {
+          position: 'fixed',
+          left: pos.left,
+          top: pos.top,
+          width: WIDTH,
+          zIndex: 90,
+          transformOrigin: popOrigin,
+        } as React.CSSProperties
+      }
       role="menu"
       data-ctx-menu
       onContextMenu={(e) => e.preventDefault()}
     >
       <div className="px-3 pt-1.5 pb-2 min-w-0">
-        <div className="text-[12.5px] font-semibold text-white/85 truncate">{song.title}</div>
-        <div className="text-[11px] text-white/40 truncate mt-0.5">{song.artist}</div>
+        <div className="text-[12.5px] font-semibold text-white/85 truncate">{shownSong.title}</div>
+        <div className="text-[11px] text-white/40 truncate mt-0.5">{shownSong.artist}</div>
       </div>
       <div className="ly-menu-sep !my-1" />
       {item('play', '立即播放', <Play className="w-[16px] h-[16px]" />, onPlayNow)}
@@ -130,7 +153,7 @@ export const SongContextMenu: React.FC<SongContextMenuProps> = ({
         )}
       {item('add', '添加到歌单', <FolderPlus className="w-[16px] h-[16px]" />, onAddTo)}
       {onOpenArtist && item('artist', '查看歌手', <UserRound className="w-[16px] h-[16px]" />, onOpenArtist)}
-      {onOpenAlbum && song.album && item('album', '查看专辑', <Disc3 className="w-[16px] h-[16px]" />, onOpenAlbum)}
+      {onOpenAlbum && shownSong.album && item('album', '查看专辑', <Disc3 className="w-[16px] h-[16px]" />, onOpenAlbum)}
       <div className="ly-menu-sep" />
       {canRemoveFromPlaylist && (
         <>

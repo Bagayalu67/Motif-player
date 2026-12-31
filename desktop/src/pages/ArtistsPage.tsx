@@ -3,6 +3,8 @@ import { Sparkles, UserRound } from 'lucide-react';
 import { AlbumArt } from '../components/AlbumArt';
 import type { FollowedArtist } from '../services/kugou';
 import type { NewArtistAlbum } from '../types';
+import { PageHeader } from '../components/PageHeader';
+import { EmptyState } from '../components/EmptyState';
 
 interface ArtistsPageProps {
   artists: FollowedArtist[];
@@ -26,15 +28,17 @@ export const ArtistsPage: React.FC<ArtistsPageProps> = ({
 }) => {
   const newArtistIds = new Set(newAlbums.map((a) => String(a.artistId)));
   return (
-    <div className="pb-8 anim-fade-up">
-      <div className="pt-0.5 pb-6">
-        <h1 className="text-[32px] xl:text-[36px] font-extrabold tracking-[-0.035em] leading-none text-white">关注的艺人</h1>
-        <div className="mt-2.5 text-[12.5px] font-medium text-white/42">
-          {loading
+    <div className="pb-8">
+      <PageHeader
+        icon={UserRound}
+        iconBg="bg-gradient-to-br from-[#f472b6] to-[#db2777]"
+        title="关注的艺人"
+        subtitle={
+          loading
             ? '正在同步关注的艺人…'
-            : `共 ${artists.length} 位已关注的艺人${newAlbumsChecking ? ' · 正在检查新专辑…' : ''}`}
-        </div>
-      </div>
+            : `共 ${artists.length} 位已关注的艺人${newAlbumsChecking ? ' · 正在检查新专辑…' : ''}`
+        }
+      />
 
       {newAlbums.length > 0 && (
         <section className="mb-8" data-artists-new-albums>
@@ -62,10 +66,14 @@ export const ArtistsPage: React.FC<ArtistsPageProps> = ({
                 key={a.albumId}
                 type="button"
                 onClick={() => onOpenNewAlbum?.(a)}
+                data-vt-key={`m:album-${a.albumId}`}
                 className="group text-left min-w-0"
                 title={`${a.albumName} · ${a.artistName}${a.publishDate ? ` · ${a.publishDate}` : ''}`}
               >
-                <div className="relative w-full aspect-square rounded-[16px] overflow-hidden ring-1 ring-white/12 group-hover:ring-white/40 transition cover-shadow">
+                <div
+                  data-vt-shared={`m:album-${a.albumId}`}
+                  className="relative w-full aspect-square rounded-[16px] overflow-hidden ring-1 ring-white/12 group-hover:ring-white/40 transition cover-shadow"
+                >
                   <AlbumArt src={a.coverUrl} seed={a.albumId} className="w-full h-full" iconClassName="w-8 h-8" />
                   <span className="absolute top-2 left-2 inline-flex items-center gap-1 h-5 px-1.5 rounded-full bg-[#ff3b5c] text-[9.5px] font-extrabold tracking-[0.06em] text-white shadow-[0_4px_10px_rgba(255,59,92,0.45)]">
                     <Sparkles className="w-2.5 h-2.5" />
@@ -98,13 +106,11 @@ export const ArtistsPage: React.FC<ArtistsPageProps> = ({
           ))}
         </div>
       ) : artists.length === 0 ? (
-        <div className="lg lg-edge rounded-[26px] py-16 flex flex-col items-center justify-center text-center px-6">
-          <div className="w-14 h-14 rounded-full bg-white/8 border border-white/12 flex items-center justify-center">
-            <UserRound className="w-6 h-6 text-white/40" />
-          </div>
-          <div className="text-[17px] font-bold mt-4">还没有关注的艺人</div>
-          <div className="text-[13px] text-white/45 mt-1.5">在酷狗概念版关注喜欢的歌手后，会显示在这里。</div>
-        </div>
+        <EmptyState
+          icon={UserRound}
+          title="还没有关注的艺人"
+          desc="在酷狗概念版关注喜欢的歌手后，会显示在这里。"
+        />
       ) : (
         <div className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-6 2xl:grid-cols-8 gap-x-5 gap-y-7">
           {artists.map((a) => (
@@ -112,10 +118,14 @@ export const ArtistsPage: React.FC<ArtistsPageProps> = ({
               key={a.id}
               type="button"
               onClick={() => onOpenArtist(a)}
+              data-vt-key={a.singerId ? `m:artist-${a.singerId}` : undefined}
               className="group flex flex-col items-center text-center min-w-0"
               title={newArtistIds.has(String(a.id)) ? `${a.name} · 有新专辑` : a.name}
             >
-              <div className="relative w-full aspect-square rounded-full">
+              <div
+                data-vt-shared={a.singerId ? `m:artist-${a.singerId}` : undefined}
+                className="relative w-full aspect-square rounded-full"
+              >
                 <div className="w-full h-full rounded-full overflow-hidden ring-1 ring-white/15 group-hover:ring-white/40 transition cover-shadow">
                   <AlbumArt
                     src={a.avatar}

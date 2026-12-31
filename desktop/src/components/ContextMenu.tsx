@@ -1,5 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Overlay } from './Overlay';
+import { useOverlaySpring } from '../motion/useOverlaySpring';
+import { MENU_ENTER, MENU_ENTER_SCALE, MENU_EXIT } from '../motion/menus';
 
 export interface CtxMenuItem {
   key: string;
@@ -40,8 +42,18 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   subtitle,
   zIndex = 95,
 }) => {
-  const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
+  const active = open && items.length > 0;
+  // 菜单：从鼠标落点按安卓 M3 的展开曲线慢慢铺开（0.84 → 1 + 淡入），关闭时沿原路缩回
+  const { mounted, ref } = useOverlaySpring(active, {
+    curve: MENU_ENTER,
+    exitCurve: MENU_EXIT,
+    enterScale: MENU_ENTER_SCALE,
+  });
+  // 退场期间父组件可能已把 items / 坐标清空：缓存最后一次打开时的内容，用来播放退出动画
+  const lastRef = useRef({ x, y, width, items, title, subtitle });
+  if (active) lastRef.current = { x, y, width, items, title, subtitle };
+  const shown = active ? { x, y, width, items, title, subtitle } : lastRef.current;
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -73,28 +85,40 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     };
   }, [open, onClose]);
 
-  if (!open || !items.length) return null;
+  if (!mounted || !shown.items.length) return null;
+
+  // 从指针位置生长出来：菜单被屏幕边缘挤开后，原点仍对着鼠标落点
+  const popOrigin = `${Math.max(0, Math.min(shown.width, shown.x - pos.left))}px ${Math.max(0, shown.y - pos.top)}px`;
 
   return (
     <Overlay>
     <div
       ref={ref}
-      className="ly-menu rounded-[20px] p-1.5 anim-pop select-none"
-      style={{ position: 'fixed', left: pos.left, top: pos.top, width, zIndex }}
+      className="ly-menu rounded-[20px] p-1.5 select-none"
+      style={
+        {
+          position: 'fixed',
+          left: pos.left,
+          top: pos.top,
+          width: shown.width,
+          zIndex,
+          transformOrigin: popOrigin,
+        } as React.CSSProperties
+      }
       role="menu"
       data-ctx-menu
       onContextMenu={(e) => e.preventDefault()}
     >
-      {(title || subtitle) && (
+      {(shown.title || shown.subtitle) && (
         <>
           <div className="px-3 pt-1.5 pb-2 min-w-0">
-            {title && <div className="text-[12.5px] font-semibold text-white/85 truncate">{title}</div>}
-            {subtitle && <div className="text-[11px] text-white/40 truncate mt-0.5">{subtitle}</div>}
+            {shown.title && <div className="text-[12.5px] font-semibold text-white/85 truncate">{shown.title}</div>}
+            {shown.subtitle && <div className="text-[11px] text-white/40 truncate mt-0.5">{shown.subtitle}</div>}
           </div>
           <div className="ly-menu-sep !my-1" />
         </>
       )}
-      {items.map((it) => (
+      {shown.items.map((it) => (
         <React.Fragment key={it.key}>
           {it.separatorBefore && <div className="ly-menu-sep" />}
           {it.sectionLabel && (

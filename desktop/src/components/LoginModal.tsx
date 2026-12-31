@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useOverlaySpring } from '../motion/useOverlaySpring';
 import {
   AlertCircle,
   CheckCircle2,
@@ -186,7 +187,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({ open, initialTab = 'qr',
     return () => window.clearInterval(t);
   }, [smsCountdown > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!open) return null;
+  const { mounted, closing, ref: panelRef } = useOverlaySpring(open, { preset: 'heavy', enterY: 8, origin: '50% 50%' });
+  if (!mounted) return null;
 
   const busy = done || smsSubmitting || pwdSubmitting;
 
@@ -326,8 +328,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({ open, initialTab = 'qr',
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center">
-      <div className="absolute inset-0 modal-scrim" onClick={onClose} />
-      <div className="lg lg-edge relative w-[460px] rounded-[32px] p-7 anim-pop">
+      <div className={`absolute inset-0 modal-scrim anim-fade${closing ? ' is-closing' : ''}`} onClick={() => !closing && onClose()} />
+      <div ref={panelRef} className="lg lg-edge relative w-[460px] rounded-[32px] p-7">
         <button onClick={onClose} className="icon-btn absolute top-5 right-5 w-8 h-8" title="关闭">
           <X className="w-[18px] h-[18px]" />
         </button>

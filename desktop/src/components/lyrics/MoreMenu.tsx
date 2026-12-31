@@ -16,6 +16,8 @@ import {
 import { Song } from '../../types';
 import { EqualizerState } from '../../services/storage';
 import { SleepTimerState } from '../../hooks/usePlayer';
+import { useOverlaySpring } from '../../motion/useOverlaySpring';
+import { MENU_ENTER, MENU_ENTER_SCALE, MENU_EXIT } from '../../motion/menus';
 
 interface MoreMenuProps {
   open: boolean;
@@ -86,6 +88,13 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
     setInnerView(v);
     onViewChange?.(v);
   };
+  // 从「更多」按钮（菜单右下角）按安卓菜单的展开曲线铺开，关闭时沿原路缩回
+  const { mounted, ref } = useOverlaySpring(open, {
+    curve: MENU_ENTER,
+    exitCurve: MENU_EXIT,
+    enterScale: MENU_ENTER_SCALE,
+    origin: '100% 100%',
+  });
 
   useEffect(() => {
     if (open) {
@@ -95,13 +104,13 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   const timerText = timerSummary(sleepTimer);
   const rateText = `${rateLabel(playbackRate)}`;
 
   return (
-    <div className="ly-menu rounded-[22px] w-[262px] p-1.5 anim-pop origin-bottom-right select-none" role="menu">
+    <div ref={ref} className="ly-menu rounded-[22px] w-[262px] p-1.5 select-none" role="menu">
       {view === 'main' && (
         <div className="flex flex-col">
           <button className="ly-menu-item" onClick={onOpenArtist} disabled={!song}>

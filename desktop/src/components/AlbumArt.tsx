@@ -110,6 +110,26 @@ export const AlbumArt: React.FC<AlbumArtProps> = ({
   // 本会话此前已成功加载过的 URL：首帧就按可见态渲染，避免页面切换时闪渐变色块
   const loaded = Boolean(current) && (loadedSrc === current || isRemembered(current));
 
+  // 换封面时的交叉淡入：把上一张已显示的封面垫在底层，新图加载完成后 200ms 淡入覆盖其上，
+  // 过渡结束再撤掉底层——避免旧图消失后先露占位色块再淡入的「闪一下」
+  const lastShownRef = useRef('');
+  const prevCurrentRef = useRef<string | undefined>(undefined);
+  const [underSrc, setUnderSrc] = useState('');
+  useLayoutEffect(() => {
+    if (current && prevCurrentRef.current && prevCurrentRef.current !== current) {
+      const prevShown = lastShownRef.current;
+      if (prevShown && prevShown !== current) setUnderSrc(prevShown);
+    }
+    prevCurrentRef.current = current;
+  }, [current]);
+  useEffect(() => {
+    if (!loaded || !current) return;
+    lastShownRef.current = current;
+    if (!underSrc) return;
+    const timer = window.setTimeout(() => setUnderSrc(''), 240);
+    return () => window.clearTimeout(timer);
+  }, [loaded, current, underSrc]);
+
   const markLoaded = (url?: string) => {
     if (!url) return;
     rememberReady(url);
@@ -214,6 +234,17 @@ export const AlbumArt: React.FC<AlbumArtProps> = ({
       // 亮色渐变会在圆角弧线上透出一圈浅色锯齿边；背景去掉后只与页面底色自然融合。
       style={loaded ? undefined : { backgroundImage: `linear-gradient(140deg, ${c1} 0%, ${c2} 100%)` }}
     >
+      {underSrc && underSrc !== current && (
+        <img
+          src={underSrc}
+          alt=""
+          aria-hidden
+          draggable={false}
+          referrerPolicy="no-referrer"
+          style={{ borderRadius: 'inherit' }}
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+      )}
       {current && (
         <img
           key={current}

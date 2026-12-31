@@ -2,6 +2,8 @@ import React from 'react';
 import { Disc3, Loader2 } from 'lucide-react';
 import { MediaCard } from '../components/MediaCard';
 import type { ArtistAlbum } from '../services/kugou';
+import { PageHeader } from '../components/PageHeader';
+import { EmptyState } from '../components/EmptyState';
 
 interface ArtistAlbumsPageProps {
   title: string;
@@ -29,15 +31,13 @@ export const ArtistAlbumsPage: React.FC<ArtistAlbumsPageProps> = ({
   onRetry,
 }) => {
   return (
-    <div className="pb-8 anim-fade-up">
-      <div className="pt-0.5 pb-6">
-        <h1 className="text-[32px] xl:text-[36px] font-extrabold tracking-[-0.035em] leading-none text-white line-clamp-2">
-          {title}
-        </h1>
-        <div className="mt-2.5 text-[12.5px] font-medium text-white/42">
-          {loading ? '正在加载专辑…' : error ? '专辑加载失败' : `共 ${albums.length}${hasMore ? '+' : ''} 张专辑`}
-        </div>
-      </div>
+    <div className="pb-8">
+      <PageHeader
+        icon={Disc3}
+        iconBg="bg-gradient-to-br from-[#fb923c] to-[#ea580c]"
+        title={title}
+        subtitle={loading ? '正在加载专辑…' : error ? '专辑加载失败' : `共 ${albums.length}${hasMore ? '+' : ''} 张专辑`}
+      />
 
       {loading && albums.length === 0 ? (
         <div className="grid grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-x-5 gap-y-7">
@@ -50,17 +50,13 @@ export const ArtistAlbumsPage: React.FC<ArtistAlbumsPageProps> = ({
           ))}
         </div>
       ) : error && albums.length === 0 ? (
-        <div className="lg-soft rounded-[24px] p-8 flex flex-col items-center text-center">
-          <Disc3 className="w-7 h-7 text-white/35" />
-          <div className="mt-3 text-[13.5px] font-semibold text-white/75">{error}</div>
-          <button onClick={onRetry} className="chip mt-4 h-9 px-5 text-[12.5px] font-semibold">
+        <EmptyState icon={Disc3} title="专辑加载失败" desc={error}>
+          <button onClick={onRetry} className="chip h-9 px-3.5 text-[12.5px] font-semibold">
             重试
           </button>
-        </div>
+        </EmptyState>
       ) : albums.length === 0 ? (
-        <div className="lg-soft rounded-[24px] p-8 text-center text-[13.5px] text-white/45">
-          这位艺人还没有专辑数据。
-        </div>
+        <EmptyState icon={Disc3} title="这位艺人还没有专辑数据" desc="稍后再来看看，或去酷狗概念版查看这位艺人的发行记录。" />
       ) : (
         <>
           <div className="grid grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-x-5 gap-y-7">
@@ -73,6 +69,7 @@ export const ArtistAlbumsPage: React.FC<ArtistAlbumsPageProps> = ({
                 <MediaCard
                   key={album.id}
                   id={album.id}
+                  vtKey={`album-${album.id}`}
                   title={album.name}
                   subtitle={subtitle}
                   coverUrl={album.coverUrl}

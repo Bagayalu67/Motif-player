@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowUpDown,
   AudioLines,
@@ -40,6 +40,9 @@ import { AlbumArt } from './AlbumArt';
 import { Overlay } from './Overlay';
 import { ContextMenu, CtxMenuItem } from './ContextMenu';
 import { PlaylistNameDialog } from './PlaylistNameDialog';
+import { useOverlaySpring } from '../motion/useOverlaySpring';
+import { MENU_ENTER, MENU_ENTER_SCALE, MENU_EXIT } from '../motion/menus';
+import { SpringValue } from '../motion/spring';
 
 const PRIMARY_NAV: { id: NavPage; label: string; icon: LucideIcon }[] = [
   { id: 'home', label: '首页', icon: Home },
@@ -158,6 +161,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [appMenuOpen, setAppMenuOpen] = useState(false);
+  const appMenuMotion = useOverlaySpring(appMenuOpen, {
+    curve: MENU_ENTER,
+    exitCurve: MENU_EXIT,
+    enterScale: MENU_ENTER_SCALE,
+  });
+  const avatarMenuMotion = useOverlaySpring(menuOpen, {
+    curve: MENU_ENTER,
+    exitCurve: MENU_EXIT,
+    enterScale: MENU_ENTER_SCALE,
+  });
   const [appMenuPos, setAppMenuPos] = useState<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 250 });
   const brandRef = useRef<HTMLButtonElement | null>(null);
   const appMenuRef = useRef<HTMLDivElement | null>(null);
@@ -559,6 +572,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // 主栏目（首页 / 搜索 / 一起听）当前是否有选中项：打开歌单 / 云盘等合集时没有选中项，指示器需隐藏
   const pageFocused = !activePlaylistId && !collectionOpen;
   const primaryIndex = PRIMARY_NAV.findIndex((i) => i.id === activePage && pageFocused);
+  // 选中指示条：位移交给弹簧驱动（快速上下切换时从当前位置继续，不会跳），透明度仍走 CSS 过渡
+  const indRef = useRef<HTMLSpanElement | null>(null);
+  const indSpringRef = useRef<SpringValue | null>(null);
+  useLayoutEffect(() => {
+    const el = indRef.current;
+    if (!el) return;
+    const writeY = (y: number) => {
+      if (indRef.current) indRef.current.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`;
+    };
+    let sv = indSpringRef.current;
+    if (!sv) {
+      const initial = primaryIndex >= 0 ? primaryIndex * 38 : 0;
+      sv = new SpringValue(initial, writeY);
+      indSpringRef.current = sv;
+      writeY(initial);
+    } else if (primaryIndex >= 0) {
+      sv.animateTo(primaryIndex * 38, { preset: 'snap' });
+    }
+    el.style.opacity = primaryIndex >= 0 ? '1' : '0';
+  }, [primaryIndex]);
 
   const avatarNode = user ? (
     <AlbumArt
@@ -612,12 +645,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Primary navigation: Home / Search / FM —— 选中态为淡白圆角底（Apple Music 侧栏式） */}
         <nav className="side-nav mx-2 flex flex-col">
           <span
+            ref={indRef}
             aria-hidden
             className="side-nav-ind"
-            style={{
-              transform: `translateY(${Math.max(0, primaryIndex) * 38}px)`,
-              opacity: primaryIndex >= 0 ? 1 : 0,
-            }}
+            style={{ opacity: primaryIndex >= 0 ? 1 : 0 }}
           />
           {PRIMARY_NAV.map((item) => {
             const Icon = item.icon;
@@ -1042,10 +1073,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* 歌单右键菜单 */}
-      {plMenu && (
-        <ContextMenu open x={plMenu.x} y={plMenu.y} width={214} items={plMenuItems} onClose={() => setPlMenu(null)} />
-      )}
+      {/* 歌单右键菜单（始终保持挂载，关闭时由菜单自己播放退场动画） */}
+      <ContextMenu
+        open={Boolean(plMenu)}
+        x={plMenu?.x ?? 0}
+        y={plMenu?.y ?? 0}
+        width={214}
+        items={plMenuItems}
+        onClose={() => setPlMenu(null)}
+      />
 
       {/* 新建 / 重命名歌单弹窗 */}
       <PlaylistNameDialog
@@ -1069,7 +1105,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       />
 
       {/* 图标菜单：点击 app 图标弹出（设置 / 下载中心 / 迷你播放器 / 桌面歌词 / 任务栏歌词） */}
-      {appMenuOpen && (
+      {appMenuMotion.mounted && (
         <Overlay>
           <div
             ref={appMenuRef}
@@ -1078,7 +1114,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="fixed z-[72]"
             style={{ top: appMenuPos.top, left: appMenuPos.left, width: appMenuPos.width }}
           >
-            <div className="avatar-menu lg-edge rounded-[18px] p-1.5 anim-pop origin-top-left">
+            <div ref={appMenuMotion.ref} className="avatar-menu lg-edge rounded-[18px] p-1.5 origin-top-left">
               <div className="px-2.5 pt-1.5 pb-1.5 flex items-center gap-2">
                 <span className="w-[18px] h-[18px] rounded-[6px] bg-[#ff375e] flex items-center justify-center shrink-0">
                   <AudioLines className="w-[11px] h-[11px] text-white" strokeWidth={2.6} />
@@ -1177,7 +1213,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       {/* Avatar menu (secondary settings menu) */}
-      {menuOpen && (
+      {avatarMenuMotion.mounted && (
         <Overlay>
           <div
             ref={menuRef}
@@ -1185,7 +1221,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="fixed z-[72]"
             style={{ top: menuPos.top, left: menuPos.left, width: menuPos.width }}
           >
-            <div className="avatar-menu lg-edge rounded-[20px] p-1.5 anim-pop origin-top-right">
+            <div ref={avatarMenuMotion.ref} className="avatar-menu lg-edge rounded-[20px] p-1.5 origin-top-right">
               {/* Account header */}
               {user ? (
                 <div className="flex items-center gap-2.5 px-2.5 pt-2 pb-2.5">

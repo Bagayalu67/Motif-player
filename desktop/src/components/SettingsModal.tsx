@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useOverlaySpring } from '../motion/useOverlaySpring';
 import {
   ArrowLeft,
   AudioLines,
@@ -130,7 +131,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
   }, [open]);
 
-  if (!open) return null;
+  const { mounted, closing, ref: panelRef } = useOverlaySpring(open, { preset: 'heavy', enterY: 8, origin: '50% 50%' });
+  if (!mounted) return null;
   // 用 ref 持最新 settings，避免同一帧内连续改两项时后一次覆盖前一次（例如两个「恢复默认」连点）
   latestRef.current = settings;
   const update = (patch: Partial<AppSettings>) => {
@@ -225,8 +227,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center">
-      <div className="absolute inset-0 modal-scrim" onClick={onClose} />
-      <div className="lg lg-edge relative w-[540px] max-h-[86vh] overflow-hidden rounded-[32px] flex flex-col anim-pop">
+      <div className={`absolute inset-0 modal-scrim anim-fade${closing ? ' is-closing' : ''}`} onClick={() => !closing && onClose()} />
+      <div ref={panelRef} className="lg lg-edge relative w-[540px] max-h-[86vh] overflow-hidden rounded-[32px] flex flex-col">
         <button onClick={onClose} className="icon-btn absolute top-5 right-5 z-20 w-8 h-8" title="关闭">
           <X className="w-[18px] h-[18px]" />
         </button>
@@ -369,7 +371,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
           <div>
             <div className="text-[21px] font-extrabold tracking-[-0.02em]">设置</div>
-            <div className="text-[12.5px] text-white/50 mt-0.5">深色模式、界面材质与桌面集成</div>
           </div>
         </div>
 
@@ -377,22 +378,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="mt-7">
           <div className="text-[12px] font-bold uppercase tracking-[0.14em] text-white/40 mb-3">深色模式</div>
           <div className="rounded-[20px] bg-white/[0.05] border border-white/10 p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="text-[13.5px] font-semibold">深色模式</div>
-                <div className="text-[12px] text-white/45 mt-0.5">
-                  {settings.themeMode === 'dark'
-                    ? '始终使用深色界面'
-                    : settings.themeMode === 'light'
-                      ? '始终使用浅色界面'
-                      : '跟随系统外观，系统切换深色 / 浅色时自动同步'}
-                </div>
-              </div>
-              <span className="text-[11.5px] font-semibold text-white/45 shrink-0">
-                {(settings.themeMode || 'system') === 'system' ? '跟随系统' : settings.themeMode === 'dark' ? '深色' : '浅色'}
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-1.5 mt-3">
+            <div className="grid grid-cols-3 gap-1.5">
               {[
                 { value: 'system', label: '跟随系统' },
                 { value: 'dark', label: '深色' },
@@ -528,7 +514,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   );
                 })}
               </div>
-              <div className="mt-2.5 text-[11px] text-white/32 leading-relaxed">调整整个主界面的显示大小，适合高分屏或字体偏小的屏幕。</div>
             </div>
           </div>
         </div>
@@ -547,9 +532,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-[13.5px] font-semibold">主页布局</span>
-              <span className="block text-[11.5px] text-white/42 mt-0.5 leading-relaxed">
-                调整为你精选、今日推荐曲目、推荐歌单、新歌速递、排行榜、曲风盲盒、VIP专属推荐的显示与顺序
-              </span>
             </span>
             <span className="text-[11.5px] font-semibold text-white/40 flex items-center gap-0.5 shrink-0 tabular-nums">
               {visibleModuleCount}/{layout.length}

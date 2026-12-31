@@ -29,6 +29,7 @@ import { AlbumArt } from '../components/AlbumArt';
 import { SongList } from '../components/SongList';
 import { ContextMenu, CtxMenuItem } from '../components/ContextMenu';
 import { JumpToNowPlaying, scrollToSongRow } from '../components/JumpToNowPlaying';
+import { useDockTitle } from '../components/PageHeader';
 
 interface CollectionViewProps {
   collection: CollectionRef;
@@ -103,6 +104,23 @@ const KIND_ICON: Record<CollectionRef['kind'], typeof ListMusic> = {
   downloads: Download,
 };
 
+/** 吸顶标题里的小徽章底色（按合集类型区分，与侧栏 / 列表页同一套品牌渐变色） */
+const KIND_BG: Record<CollectionRef['kind'], string> = {
+  playlist: 'bg-gradient-to-br from-[#38bdf8] to-[#0284c7]',
+  rank: 'bg-gradient-to-br from-[#fb923c] to-[#ea580c]',
+  everyday: 'bg-gradient-to-br from-[#f472b6] to-[#db2777]',
+  artist: 'bg-gradient-to-br from-[#f472b6] to-[#db2777]',
+  albums: 'bg-gradient-to-br from-[#fb923c] to-[#ea580c]',
+  album: 'bg-gradient-to-br from-[#fb923c] to-[#ea580c]',
+  playlists: 'bg-gradient-to-br from-[#38bdf8] to-[#0284c7]',
+  local: 'bg-gradient-to-br from-[#38bdf8] to-[#0284c7]',
+  style: 'bg-gradient-to-br from-[#7c6cff] to-[#4f46e5]',
+  cloud: 'bg-gradient-to-br from-[#4f8df7] to-[#5e63e8]',
+  recent: 'bg-gradient-to-br from-[#38bdf8] to-[#0284c7]',
+  localmusic: 'bg-gradient-to-br from-[#ff7a59] to-[#e0245e]',
+  downloads: 'bg-gradient-to-br from-[#4f8df7] to-[#5e63e8]',
+};
+
 function totalDurationLabel(seconds: number) {
   if (!seconds || seconds < 60) return '';
   const mins = Math.round(seconds / 60);
@@ -144,6 +162,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
   onOpenPosterWall,
 }) => {
   const Icon = KIND_ICON[collection.kind];
+  useDockTitle(collection.title, Icon, KIND_BG[collection.kind]);
   const totalSeconds = songs.reduce((sum, s) => sum + (s.duration || 0), 0);
   const durationLabel = totalDurationLabel(totalSeconds);
   const countLabel = songs.length
@@ -357,23 +376,30 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
   ]);
 
   return (
-    <div ref={rootRef} className="pb-8 anim-fade-up">
+    <div ref={rootRef} className="pb-8">
       {playingInList && scrolled && (
         <div className="sticky top-5 z-30 h-0 flex justify-end -mr-1 xl:-mr-3 pointer-events-none">
           <JumpToNowPlaying compact onClick={jumpToCurrent} />
         </div>
       )}
-      {/* Album-style header (macOS Music reference) */}
-      <div className="relative pt-0.5 pb-6">
+      {/* Album-style header (macOS Music reference)：滚动时标题收进顶栏，封面（头图）按「收伞」节奏滞后折叠 */}
+      <div className="relative pt-0.5 pb-6" data-hero-range="220">
         <div className="relative flex flex-col md:flex-row items-start gap-7 xl:gap-9">
-          <AlbumArt
-            src={collection.coverUrl}
-            seed={collection.id}
-            className="w-[200px] xl:w-[236px] aspect-square rounded-[14px] shrink-0 cover-shadow ring-1 ring-white/10"
-            iconClassName="w-14 h-14"
-          />
+          <div
+            data-collection-cover
+            data-vt-shared={`m:${collection.id}`}
+            data-hero-art
+            className="collection-hero-art w-[200px] xl:w-[236px] aspect-square rounded-[14px] shrink-0 cover-shadow ring-1 ring-white/10 overflow-hidden"
+          >
+            <AlbumArt
+              src={collection.coverUrl}
+              seed={collection.id}
+              className="w-full h-full"
+              iconClassName="w-14 h-14"
+            />
+          </div>
 
-          <div className="min-w-0 flex-1 md:pb-1">
+          <div className="collection-hero-info min-w-0 flex-1 md:pb-1">
             {!isArtist && !isAlbum && (
               <div className="inline-flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-[0.16em] text-white/50">
                 <Icon className="w-3.5 h-3.5" />

@@ -4,6 +4,8 @@ import { Song } from '../types';
 import { ListeningStats } from '../services/storage';
 import { AlbumArt } from '../components/AlbumArt';
 import { ShareImageModal } from '../components/ShareImageModal';
+import { PageHeader } from '../components/PageHeader';
+import { EmptyState } from '../components/EmptyState';
 import { FALLBACK_COVER_COLORS } from '../utils/coverColor';
 import { drawWeeklyReport, loadPosterAssets } from '../utils/sharePoster';
 
@@ -335,33 +337,36 @@ export const StatsPage: React.FC<StatsPageProps> = ({ stats, currentSongId, isPl
   };
 
   return (
-    <div className="pb-8 anim-fade-up">
-      <div className="pt-1 pb-4 flex items-center gap-3 flex-wrap">
-        <h1 className="text-[32px] xl:text-[36px] font-extrabold tracking-[-0.035em] leading-none text-white">听歌统计</h1>
-        <span className="text-[13px] font-medium text-white/42 flex-1 min-w-[200px]">记录你在 Motify 里的每一次聆听 · 数据保存在本机</span>
-        <button
-          type="button"
-          data-stats-report
-          onClick={openReportPreview}
-          disabled={busy !== null || !hasAny}
-          className="lg-pill lg-hover h-9 px-4 rounded-full flex items-center gap-2 text-[12.5px] font-bold text-white/88 hover:text-white disabled:opacity-45 shrink-0"
-          title="生成听歌报告长图，可复制到剪贴板或保存为 PNG"
-        >
-          {busy === 'report' ? <Download className="w-4 h-4 animate-pulse" /> : <Share2 className="w-4 h-4" />}
-          {busy === 'report' ? '正在生成…' : '分享听歌报告'}
-        </button>
-        <button
-          type="button"
-          data-stats-weekly
-          onClick={openWeeklyPreview}
-          disabled={busy !== null || !hasAny}
-          className="btn-accent h-9 px-4 rounded-full flex items-center gap-2 text-[12.5px] font-bold disabled:opacity-45 shrink-0"
-          title="生成本周听歌周报长图，可复制到剪贴板或保存为 PNG"
-        >
-          {busy === 'weekly' ? <Download className="w-4 h-4 animate-pulse" /> : <ImageIcon className="w-4 h-4" />}
-          {busy === 'weekly' ? '正在生成…' : '听歌周报'}
-        </button>
-      </div>
+    <div className="pb-8">
+      <PageHeader
+        title="听歌统计"
+        actions={
+          <>
+            <button
+              type="button"
+              data-stats-report
+              onClick={openReportPreview}
+              disabled={busy !== null || !hasAny}
+              className="chip h-9 px-3.5 text-[12.5px] font-semibold disabled:opacity-45"
+              title="生成听歌报告长图，可复制到剪贴板或保存为 PNG"
+            >
+              {busy === 'report' ? <Download className="w-3.5 h-3.5 animate-pulse" /> : <Share2 className="w-3.5 h-3.5" />}
+              {busy === 'report' ? '正在生成…' : '分享听歌报告'}
+            </button>
+            <button
+              type="button"
+              data-stats-weekly
+              onClick={openWeeklyPreview}
+              disabled={busy !== null || !hasAny}
+              className="btn-accent h-9 px-4 rounded-full flex items-center gap-1.5 text-[13px] font-bold disabled:opacity-45 shrink-0"
+              title="生成本周听歌周报长图，可复制到剪贴板或保存为 PNG"
+            >
+              {busy === 'weekly' ? <Download className="w-3.5 h-3.5 animate-pulse" /> : <ImageIcon className="w-3.5 h-3.5" />}
+              {busy === 'weekly' ? '正在生成…' : '听歌周报'}
+            </button>
+          </>
+        }
+      />
 
       {/* Summary cards */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
@@ -381,12 +386,12 @@ export const StatsPage: React.FC<StatsPageProps> = ({ stats, currentSongId, isPl
       </div>
 
       {!hasAny && (
-        <div className="lg lg-edge rounded-[24px] mt-4 py-10 flex flex-col items-center justify-center text-center px-8">
-          <BarChart3 className="w-9 h-9 text-white/40" strokeWidth={1.6} />
-          <div className="text-[17px] font-extrabold mt-3">还没有听歌记录</div>
-          <div className="text-[13px] text-white/45 mt-1.5 max-w-[380px] leading-relaxed">
-            播放任意一首歌曲，Motify 会按天、按时段、按艺人统计你的聆听时间，并生成 35 天听歌足迹。
-          </div>
+        <div className="mt-4 mb-4">
+          <EmptyState
+            icon={BarChart3}
+            title="还没有听歌记录"
+            desc="播放任意一首歌曲，Motify 会按天、按时段、按艺人统计你的聆听时间，并生成 35 天听歌足迹。"
+          />
         </div>
       )}
 

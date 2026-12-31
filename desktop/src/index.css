@@ -74,8 +74,8 @@ html[data-theme='light'] .brand-logo {
   --lpill-a: 0.58;
   --rail-a: 0.4;
   --lrail-a: 0.52;
-  --cover-rgb: 104, 26, 52; /* 深色主题封面主色（App 运行时写入，暗部柔和色） */
-  --cover-rgb-2: 63, 33, 97; /* 深色主题封面辅色 */
+  --cover-rgb: 93, 42, 56; /* 深色主题封面主色（App 运行时写入，OKLCH 低彩度暗部色） */
+  --cover-rgb-2: 76, 36, 57; /* 深色主题封面辅色（与主色同色相族） */
   --cover-light-rgb: 233, 175, 194; /* 浅色主题封面主色（粉彩） */
   --cover-light-rgb-2: 202, 179, 230; /* 浅色主题封面辅色 */
   /* 二级菜单 / 弹层表面（v0.16：Material You 式 tonal surface，由封面色相着色，明度与背景拉开） */
@@ -497,13 +497,31 @@ html[data-theme='light'] .bio-scroll::-webkit-scrollbar-thumb:hover {
 .backdrop-cover-echo {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  /* 取色浓度同时作用于饱和度：0.5（默认）时 --cover-sat = 1，与旧版渲染完全一致 */
+  /* 深色下这张模糊封面是「红光刺眼」的主要来源之一：把饱和度与亮度再压一档，只留封面的色彩情绪 */
+  filter: blur(98px) saturate(calc(110% * var(--cover-sat))) brightness(calc(0.4 * var(--backdrop-brightness)));
+  transform: scale(1.3);
+  opacity: 0.64;
+}
+/* 换歌时双图层交叉淡入：新图层（is-on）在上层 0.9s 淡入；旧图层（is-out）垫在下面，
+   等新图层到位后再淡出，所以中途不会变暗，也不会整块硬切 */
+.backdrop-echo-layer {
+  position: absolute;
+  inset: 0;
   background-size: cover;
   background-position: center;
-  /* 取色浓度同时作用于饱和度：0.5（默认）时 --cover-sat = 1，与旧版渲染完全一致 */
-  filter: blur(96px) saturate(calc(118% * var(--cover-sat))) brightness(calc(0.42 * var(--backdrop-brightness)));
-  transform: scale(1.3);
-  opacity: 0.66;
-  transition: background-image 0.8s ease;
+  opacity: 0;
+  transition: opacity 0.9s cubic-bezier(0.22, 0.61, 0.36, 1);
+  will-change: opacity;
+}
+.backdrop-echo-layer.is-on {
+  opacity: 1;
+  z-index: 2;
+}
+.backdrop-echo-layer.is-out {
+  opacity: 0;
+  transition: opacity 0.4s ease 0.72s;
 }
 /* 封面主色 / 辅色光晕：由 App 从当前封面取色写入 --cover-rgb / --cover-rgb-2 驱动
    （色板已按封面取色并只在高饱和时自动收敛，光晕把这层情绪铺满四角与中央） */
@@ -512,12 +530,12 @@ html[data-theme='light'] .bio-scroll::-webkit-scrollbar-thumb:hover {
   inset: -6%;
   pointer-events: none;
   background:
-    radial-gradient(62% 70% at 4% 0%, rgba(var(--cover-rgb), 0.98) 0%, transparent 76%),
-    radial-gradient(54% 62% at 98% 0%, rgba(var(--cover-rgb-2), 0.88) 0%, transparent 76%),
-    radial-gradient(58% 66% at 98% 100%, rgba(var(--cover-rgb-2), 0.84) 0%, transparent 76%),
-    radial-gradient(52% 60% at 2% 100%, rgba(var(--cover-rgb), 0.86) 0%, transparent 76%),
-    radial-gradient(125% 118% at 50% 45%, rgba(var(--cover-rgb), 0.62) 0%, rgba(var(--cover-rgb-2), 0.42) 48%, transparent 92%);
-  filter: blur(52px) saturate(calc(112% * var(--cover-sat)));
+    radial-gradient(62% 70% at 4% 0%, rgba(var(--cover-rgb), 0.74) 0%, transparent 76%),
+    radial-gradient(54% 62% at 98% 0%, rgba(var(--cover-rgb-2), 0.6) 0%, transparent 76%),
+    radial-gradient(58% 66% at 98% 100%, rgba(var(--cover-rgb-2), 0.56) 0%, transparent 76%),
+    radial-gradient(52% 60% at 2% 100%, rgba(var(--cover-rgb), 0.54) 0%, transparent 76%),
+    radial-gradient(125% 118% at 50% 45%, rgba(var(--cover-rgb), 0.36) 0%, rgba(var(--cover-rgb-2), 0.24) 48%, transparent 92%);
+  filter: blur(58px) saturate(calc(104% * var(--cover-sat)));
   opacity: var(--cover-tint, 1);
 }
 .backdrop-veil {
@@ -549,47 +567,411 @@ html[data-theme='light'] .bio-scroll::-webkit-scrollbar-thumb:hover {
   background-size: 160px 160px;
 }
 
-/* ---------- Animations ---------- */
-@keyframes fadeUp {
+/* ---------- Animations ----------
+   动效约定（v0.24）：
+   - 时长只取四档：120ms（退场/按压）· 180ms（浮层入场）· 260ms（页面过渡）· 900ms（环境光换色）；
+   - 缓动只取两条：--m-out 先快后慢（出场）与 --m-in 先慢后快（退场）；
+   - 不做回弹过冲：玻璃是「有重量地滑到位」，不是弹簧球。 */
+:root {
+  --m-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --m-in: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* 浮层（菜单 / 弹窗 / 浮层卡片）：从触发点 --pop-origin（缺省顶部居中）轻微放大 + 淡入；
+   退场更快并略缩回，方向与入场相反 */
+@keyframes popIn {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: scale(0.86);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: scale(1);
   }
 }
-.anim-fade-up {
-  animation: fadeUp 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-@keyframes popIn {
-  0% {
+@keyframes popOut {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
     opacity: 0;
-    transform: scale(0.9) translateY(10px);
-  }
-  60% {
-    opacity: 1;
-    transform: scale(1.018) translateY(-1px);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: scale(0.9);
   }
 }
 .anim-pop {
-  /* 不用 both / forwards：动画结束后释放 transform，
+  /* 不用 forwards：动画结束后释放 transform，
      否则祖先残留的 transform 会让子元素（如头像菜单）的 backdrop-filter 采不到背后的内容而失去模糊；
      注意 anim-pop 必须挂在带 backdrop-filter 的元素自身上，不能挂在它的祖先包裹层上（动画期间 transform 同样会破坏模糊） */
-  animation: popIn 0.36s cubic-bezier(0.22, 1.28, 0.36, 1) backwards;
+  /* 带 Tailwind origin-* 锚点类的菜单（头像菜单 / 更多面板）沿用其自身锚点，其余从 --pop-origin 生长 */
+  /* 与 motion/menus.ts 的 MENU_ENTER/EXIT 保持一致：Android M3 emphasized decelerate / accelerate */
+  animation: popIn 0.28s cubic-bezier(0.05, 0.7, 0.1, 1) backwards;
 }
+.anim-pop:not([class*='origin-']) {
+  transform-origin: var(--pop-origin, 50% 0%);
+}
+.anim-pop.is-closing {
+  animation: popOut 0.16s cubic-bezier(0.3, 0, 0.8, 0.15) both;
+  pointer-events: none;
+}
+/* 居中弹窗默认从中心生长 */
+.ly-modal.anim-pop,
+.modal-scrim + .anim-pop {
+  transform-origin: var(--pop-origin, 50% 50%);
+}
+
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
 }
+@keyframes fadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
 .anim-fade {
-  animation: fadeIn 0.22s ease backwards;
+  animation: fadeIn 0.18s var(--m-out) backwards;
+}
+.anim-fade.is-closing {
+  animation: fadeOut 0.14s var(--m-in) both;
+  pointer-events: none;
+}
+
+/* 页面切换（View Transitions API）：旧页面上移淡出、新页面从下方淡入，两者交叠完成，中间没有空白闪帧。
+   只对主滚动区做命名快照，侧栏 / 播放条 / 背景保持静止。 */
+.main-scroll {
+  view-transition-name: motify-page;
+}
+::view-transition-old(root) {
+  animation: none;
+  opacity: 0;
+}
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-group(motify-page) {
+  animation: none;
+}
+/* 同级页面（侧栏切页）：原内容快速淡出，新内容稍后从右侧滑入并快速淡入（所有侧栏页面统一） */
+::view-transition-old(motify-page) {
+  animation: vtTabOld 0.16s ease-out both;
+}
+::view-transition-new(motify-page) {
+  animation: vtTabNew 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+@keyframes vtTabOld {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vtTabNew {
+  from {
+    opacity: 0;
+    transform: translateX(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+/* 返回上一层：新页自左滑入，旧页向右退出（与「进入集合」方向相反） */
+html[data-vt='back']::view-transition-old(motify-page) {
+  animation: vtBackOld 0.2s var(--m-in) both;
+}
+html[data-vt='back']::view-transition-new(motify-page) {
+  animation: vtBackNew 0.26s var(--m-out) both;
+}
+@keyframes vtBackOld {
+  to {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+@keyframes vtBackNew {
+  from {
+    opacity: 0;
+    transform: translateX(-22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+/* 进入集合（专辑 / 歌单）：整屏交叉 + 被点中的封面 FLIP 成集合头图。
+   这一次不使用 motify-page 命名快照（否则嵌套的封面无法单独捕获），改由 root 快照交叉，
+   侧栏与播放条在两张快照里像素一致，看起来只有主内容在变 */
+html[data-vt='forward'] .main-scroll {
+  view-transition-name: none;
+}
+html[data-vt='forward']::view-transition-old(root) {
+  animation: none;
+  opacity: 1;
+}
+html[data-vt='forward']::view-transition-new(root) {
+  animation: vtForwardNew 0.24s var(--m-out) both;
+}
+@keyframes vtForwardNew {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+::view-transition-group(vt-cover) {
+  animation-duration: 0.34s;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  z-index: 1;
+}
+
+/* 深浅模式切换：关闭所有命名快照，整窗只留 root 快照，让旧主题垫底、新主题从屏幕正中心
+   以圆形范围（clip-path circle，半径由 JS 写入 --vt-reveal-r = 半对角线）向外扩展铺满整个 app。
+   旧快照保持不透明，新快照在它上面做圆形裁切动画，圆心固定在 (50%, 50%)。 */
+html[data-vt='theme'] * {
+  view-transition-name: none !important;
+}
+html[data-vt='theme']::view-transition-old(root) {
+  animation: none;
+  opacity: 1;
+}
+html[data-vt='theme']::view-transition-new(root) {
+  animation: vtThemeReveal 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+  mix-blend-mode: normal;
+}
+@keyframes vtThemeReveal {
+  from {
+    clip-path: circle(0px at 50% 50%);
+  }
+  to {
+    clip-path: circle(var(--vt-reveal-r, 150vmax) at 50% 50%);
+  }
+}
+
+/* ---------- 页面头（所有侧栏页面统一尺寸） ----------
+   固定总高 100px = 上 4 + 内容 76（徽章/标题行 48 + 间距 10 + 副标题 18）+ 下 20；
+   所有页面标题、徽章、副标题与内容起点由此严格对齐。
+   滚动时由 App 写入 --hero-p（标题收拢 0..1）与 --hero-art（头图「收伞」0..1）。 */
+.page-hero {
+  padding: 4px 0 20px;
+}
+.page-hero-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  height: 48px;
+}
+.page-hero.has-sub .page-hero-row {
+  height: 76px;
+}
+.page-hero-main {
+  min-width: 0;
+  flex: 1;
+}
+.page-hero-idrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+}
+.page-hero-art {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+  transform-origin: 50% 55%;
+  transform: translateY(calc(var(--hero-art, 0) * -24px)) scale(calc(1 - var(--hero-art, 0) * 0.56));
+  opacity: calc(1 - var(--hero-art, 0) * 1.12);
+  will-change: transform, opacity;
+}
+.page-hero-title {
+  margin: 0;
+  font-size: 32px;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform-origin: 0% 50%;
+  transform: translateY(calc(var(--hero-p, 0) * -18px)) scale(calc(1 - var(--hero-p, 0) * 0.24));
+  opacity: calc(1 - var(--hero-p, 0) * 1.22);
+  will-change: transform, opacity;
+}
+@media (min-width: 1280px) {
+  .page-hero-title {
+    font-size: 36px;
+  }
+}
+.page-hero-sub {
+  margin-top: 10px;
+  height: 18px;
+  line-height: 18px;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translateY(calc(var(--hero-p, 0) * -14px));
+  opacity: calc(1 - var(--hero-p, 0) * 1.5);
+  will-change: transform, opacity;
+}
+.page-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  flex-shrink: 0;
+  margin-top: 6px;
+  transform: translateY(calc(var(--hero-p, 0) * -12px));
+  opacity: calc(1 - var(--hero-p, 0) * 1.55);
+  will-change: transform, opacity;
+}
+html[data-theme='light'] .page-hero-title {
+  color: rgb(var(--ink-rgb));
+}
+html[data-theme='light'] .page-hero-sub {
+  color: rgb(var(--ink-rgb) / 0.5);
+}
+
+/* 合集详情页：大头图封面 + 右侧信息，滚动时随 --hero-art / --hero-p 收拢进顶栏 */
+.collection-hero-art {
+  transform-origin: 50% 30%;
+  transform: translateY(calc(var(--hero-art, 0) * -118px)) scale(calc(1 - var(--hero-art, 0) * 0.6));
+  opacity: calc(1 - var(--hero-art, 0) * 1.08);
+  will-change: transform, opacity;
+}
+.collection-hero-info {
+  transform: translateY(calc(var(--hero-p, 0) * -30px));
+  opacity: calc(1 - var(--hero-p, 0) * 1.5);
+  will-change: transform, opacity;
+}
+
+/* ---------- 统一空状态面板：所有页面空状态 / 登录引导同形同大 ---------- */
+.empty-panel {
+  border-radius: 28px;
+  min-height: 420px;
+  padding: 40px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.empty-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.42);
+  flex-shrink: 0;
+}
+.empty-icon.is-accent {
+  background: linear-gradient(135deg, #ff5a6e, #e01b45);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 12px 30px rgba(250, 45, 72, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.empty-title {
+  margin-top: 20px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  color: #fff;
+}
+.empty-desc {
+  margin-top: 8px;
+  max-width: 430px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: rgba(255, 255, 255, 0.46);
+}
+.empty-actions {
+  margin-top: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+html[data-theme='light'] .empty-title {
+  color: rgb(var(--ink-rgb));
+}
+html[data-theme='light'] .empty-desc {
+  color: rgb(var(--ink-rgb) / 0.5);
+}
+html[data-theme='light'] .empty-icon {
+  background: rgba(0, 0, 0, 0.05);
+  border-color: rgba(0, 0, 0, 0.08);
+  color: rgba(0, 0, 0, 0.4);
+}
+
+/* ---------- 顶栏吸顶标题：页面滚下去后，标题缩进顶栏 ---------- */
+.top-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  opacity: 0;
+  transform: translateY(6px) scale(0.96);
+  transform-origin: 0% 50%;
+  transition: opacity 0.16s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.top-dock.is-on {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.top-dock-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+.top-dock-title {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-theme='light'] .top-dock-title {
+  color: rgb(var(--ink-rgb));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0.001ms !important;
+  }
 }
 
 /* ---------- Liquid motion: sidebar pill, ripple, spring press ---------- */
@@ -609,7 +991,8 @@ html[data-theme='light'] .bio-scroll::-webkit-scrollbar-thumb:hover {
   border-radius: 10px;
   pointer-events: none;
   background: rgba(255, 255, 255, 0.09);
-  transition: transform 0.34s cubic-bezier(0.3, 1.1, 0.4, 1), opacity 0.16s ease;
+  /* 位移由弹簧驱动（Sidebar 中直接写 transform），这里只保留透明度过渡 */
+  transition: opacity 0.16s ease;
   will-change: transform, opacity;
 }
 .side-item {
@@ -636,42 +1019,27 @@ html[data-theme='light'] .bio-scroll::-webkit-scrollbar-thumb:hover {
     transform: translateX(0);
   }
 }
+@keyframes slideOutRight {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+}
 .anim-slide-right {
-  animation: slideInRight 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: slideInRight 0.24s var(--m-out) backwards;
 }
-
-/* 播放页：像一张卡片从下往上翻起覆盖主界面，收起时原路退回 */
-@keyframes lyricSheetUp {
-  from {
-    transform: perspective(1400px) rotateX(5deg) translateY(100%);
-    opacity: 0.68;
-  }
-  to {
-    transform: perspective(1400px) rotateX(0deg) translateY(0);
-    opacity: 1;
-  }
-}
-@keyframes lyricSheetDown {
-  from {
-    transform: perspective(1400px) rotateX(0deg) translateY(0);
-    opacity: 1;
-  }
-  to {
-    transform: perspective(1400px) rotateX(4deg) translateY(100%);
-    opacity: 0.6;
-  }
-}
-.lyrics-overlay {
-  will-change: transform, opacity;
-}
-.lyrics-overlay.is-entering {
-  animation: lyricSheetUp 0.54s cubic-bezier(0.22, 0.78, 0.24, 1) both;
-}
-.lyrics-overlay.is-leaving {
-  animation: lyricSheetDown 0.4s cubic-bezier(0.55, 0, 0.8, 0.4) both;
-  /* 收起动画期间不再拦截底层界面的点击 */
+.anim-slide-right.is-closing {
+  animation: slideOutRight 0.14s var(--m-in) both;
   pointer-events: none;
 }
+
+/* 全屏播放页：整张 sheet 从屏幕底部推上来覆盖播放条（位移由 LyricsView 的弹簧驱动，
+   enterYPct 100），内容随 sheet 一起刚性移动，不再单独做淡入 / 上浮；页内的封面与播放控件
+   由 SheetFlight 克隆层与播放条对应元素衔接。 */
 
 @keyframes coverPulse {
   0%,
@@ -727,19 +1095,19 @@ html[data-theme='light'] .bio-scroll::-webkit-scrollbar-thumb:hover {
 /* 歌词页幕布（深色）：压住封面模糊的过曝部分，但保留足够的色彩（饱和度和不透明度比之前更高）
    取色浓度 0.5（默认）时 --cover-sat / --cover-bright 均为 1，渲染与旧版一致 */
 .ly-bg-cover {
-  filter: blur(105px) saturate(calc(175% * var(--cover-sat))) brightness(calc(0.5 * var(--cover-bright)));
-  opacity: 0.74;
+  filter: blur(105px) saturate(calc(148% * var(--cover-sat))) brightness(calc(0.48 * var(--cover-bright)));
+  opacity: 0.7;
 }
 /* 歌词页取色光晕：与主页同一套封面色板（深色用 --cover-rgb*，浅色用 --cover-light-rgb*） */
 .ly-bg-aurora {
   pointer-events: none;
   background:
-    radial-gradient(54% 62% at 6% 4%, rgba(var(--cover-rgb), 0.86) 0%, transparent 74%),
-    radial-gradient(50% 58% at 96% 2%, rgba(var(--cover-rgb-2), 0.76) 0%, transparent 74%),
-    radial-gradient(56% 62% at 94% 96%, rgba(var(--cover-rgb-2), 0.7) 0%, transparent 74%),
-    radial-gradient(52% 58% at 4% 98%, rgba(var(--cover-rgb), 0.74) 0%, transparent 74%);
-  filter: blur(58px) saturate(calc(110% * var(--cover-sat)));
-  opacity: calc(0.9 * var(--cover-tint, 1));
+    radial-gradient(54% 62% at 6% 4%, rgba(var(--cover-rgb), 0.68) 0%, transparent 74%),
+    radial-gradient(50% 58% at 96% 2%, rgba(var(--cover-rgb-2), 0.58) 0%, transparent 74%),
+    radial-gradient(56% 62% at 94% 96%, rgba(var(--cover-rgb-2), 0.54) 0%, transparent 74%),
+    radial-gradient(52% 58% at 4% 98%, rgba(var(--cover-rgb), 0.56) 0%, transparent 74%);
+  filter: blur(60px) saturate(calc(104% * var(--cover-sat)));
+  opacity: calc(0.84 * var(--cover-tint, 1));
 }
 .lyric-scroller {
   --ly-size: calc(33px * var(--ly-scale, 1));

@@ -2,6 +2,8 @@ import React from 'react';
 import { ListMusic, Loader2 } from 'lucide-react';
 import { Playlist } from '../types';
 import { MediaCard } from '../components/MediaCard';
+import { PageHeader } from '../components/PageHeader';
+import { EmptyState } from '../components/EmptyState';
 
 interface PlaylistsPageProps {
   title?: string;
@@ -35,15 +37,19 @@ export const PlaylistsPage: React.FC<PlaylistsPageProps> = ({
   onRetry,
 }) => {
   return (
-    <div className="pb-8 anim-fade-up">
-      <div className="pt-0.5 pb-6">
-        <h1 className="text-[32px] xl:text-[36px] font-extrabold tracking-[-0.035em] leading-none text-white line-clamp-2">
-          {title}
-        </h1>
-        <div className="mt-2.5 text-[12.5px] font-medium text-white/42">
-          {loading ? '正在加载歌单…' : error && playlists.length === 0 ? '歌单加载失败' : `共 ${playlists.length}${hasMore ? '+' : ''} 个歌单`}
-        </div>
-      </div>
+    <div className="pb-8">
+      <PageHeader
+        icon={ListMusic}
+        iconBg="bg-gradient-to-br from-[#38bdf8] to-[#0284c7]"
+        title={title}
+        subtitle={
+          loading
+            ? '正在加载歌单…'
+            : error && playlists.length === 0
+              ? '歌单加载失败'
+              : `共 ${playlists.length}${hasMore ? '+' : ''} 个歌单`
+        }
+      />
 
       {loading && playlists.length === 0 ? (
         <div className="grid grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-x-4 gap-y-6">
@@ -52,17 +58,13 @@ export const PlaylistsPage: React.FC<PlaylistsPageProps> = ({
           ))}
         </div>
       ) : error && playlists.length === 0 ? (
-        <div className="lg-soft rounded-[24px] p-8 flex flex-col items-center text-center">
-          <ListMusic className="w-7 h-7 text-white/35" />
-          <div className="mt-3 text-[13.5px] font-semibold text-white/75">{error}</div>
-          <button onClick={onRetry} className="chip mt-4 h-9 px-5 text-[12.5px] font-semibold">
+        <EmptyState icon={ListMusic} title="歌单加载失败" desc={error}>
+          <button onClick={onRetry} className="chip h-9 px-3.5 text-[12.5px] font-semibold">
             重试
           </button>
-        </div>
+        </EmptyState>
       ) : playlists.length === 0 ? (
-        <div className="lg-soft rounded-[24px] p-8 text-center text-[13.5px] text-white/45">
-          暂时没有获取到推荐歌单，稍后再试。
-        </div>
+        <EmptyState icon={ListMusic} title="暂时没有获取到推荐歌单" desc="稍后再试，或点右上角刷新。" />
       ) : (
         <>
           <div className="grid grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-x-4 gap-y-6">

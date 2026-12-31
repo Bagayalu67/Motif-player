@@ -4,6 +4,7 @@ import { Song } from '../types';
 import { AlbumArt } from './AlbumArt';
 import { formatTime } from '../utils/format';
 import { registerSong } from './SongList';
+import { useOverlaySpring } from '../motion/useOverlaySpring';
 
 interface QueuePanelProps {
   open: boolean;
@@ -26,12 +27,15 @@ export const QueuePanel: React.FC<QueuePanelProps> = ({
   onRemove,
   onClear,
 }) => {
-  if (!open) return null;
+  // 右侧面板：从右缘 30px 滑入，关闭原路退回；只动位移与透明度
+  const { mounted, ref } = useOverlaySpring(open, { preset: 'heavy', enterX: 30 });
+  if (!mounted) return null;
   return (
     <div
+      ref={ref}
       // .lg 玻璃材质自带 position: relative，会覆盖 Tailwind 的 fixed；用内联样式保证浮层相对视口定位
       style={{ position: 'fixed' }}
-      className="fixed right-3 top-[70px] bottom-[110px] w-[388px] z-40 lg lg-float rounded-[12px] flex flex-col overflow-hidden anim-slide-right"
+      className="fixed right-3 top-[70px] bottom-[110px] w-[388px] z-40 lg lg-float rounded-[12px] flex flex-col overflow-hidden"
     >
       <div className="flex items-center gap-2.5 px-5 pt-5 pb-3">
         <div className="w-9 h-9 rounded-[12px] bg-white/10 border border-white/12 flex items-center justify-center">
