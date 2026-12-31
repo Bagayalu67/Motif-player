@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useOverlaySpring } from '../motion/useOverlaySpring';
+import icoApp from '../assets/icons/app.png';
 import {
   ArrowLeft,
-  AudioLines,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -837,8 +837,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="mt-7 pt-4 border-t border-white/10 flex items-center gap-2 text-[11.5px] text-white/38">
-          <AudioLines className="w-3.5 h-3.5" />
-          <span>Motify 0.21.0 · 酷狗概念版第三方桌面客户端 · 数据来自酷狗官方接口</span>
+          <img src={icoApp} alt="" draggable={false} className="w-3.5 h-3.5 rounded-[4px] object-cover shrink-0 select-none" />
+          <span>Motify {__APP_VERSION__} · 酷狗概念版第三方桌面客户端 · 数据来自酷狗官方接口</span>
         </div>
           </>
         )}

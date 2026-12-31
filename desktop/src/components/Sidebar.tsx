@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowUpDown,
-  AudioLines,
   BarChart3,
   BellRing,
   CalendarCheck,
@@ -33,6 +32,7 @@ import {
 } from 'lucide-react';
 import { NavPage, SidebarPlaylist, UserProfile } from '../types';
 import { AlbumArt } from './AlbumArt';
+import icoApp from '../assets/icons/app.png';
 import icoFav from '../assets/icons/fav.png';
 import icoDefaultFav from '../assets/icons/default-fav.png';
 import icoLibrary from '../assets/icons/library.png';
@@ -616,7 +616,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ref={brandRef}
             type="button"
             onClick={toggleAppMenu}
-            className={`relative w-[30px] h-[30px] rounded-[9px] flex items-center justify-center bg-[#ff375e] shrink-0 transition ${
+            className={`relative w-[30px] h-[30px] rounded-[9px] flex items-center justify-center overflow-hidden shrink-0 transition ${
               appMenuOpen ? 'ring-2 ring-white/45' : 'hover:brightness-110'
             }`}
             title="Motify 菜单：设置、迷你播放器、桌面歌词、任务栏歌词与下载中心"
@@ -624,7 +624,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             aria-expanded={appMenuOpen}
             data-sidebar-app-icon
           >
-            <AudioLines className="w-[16px] h-[16px] text-white" strokeWidth={2.4} />
+            <img src={icoApp} alt="" draggable={false} className="w-full h-full rounded-[9px] object-cover select-none" />
           </button>
           <div className="min-w-0 flex-1 flex items-center">
             <span className="brand-logo select-none" role="img" aria-label="Motify" />
@@ -1129,9 +1129,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <div ref={appMenuMotion.ref} className="avatar-menu lg-edge rounded-[18px] p-1.5 origin-top-left">
               <div className="px-2.5 pt-1.5 pb-1.5 flex items-center gap-2">
-                <span className="w-[18px] h-[18px] rounded-[6px] bg-[#ff375e] flex items-center justify-center shrink-0">
-                  <AudioLines className="w-[11px] h-[11px] text-white" strokeWidth={2.6} />
-                </span>
+                <img src={icoApp} alt="" draggable={false} className="w-[18px] h-[18px] rounded-[6px] object-cover shrink-0 select-none" />
                 <span className="text-[11px] font-bold tracking-[0.04em] text-white/45">Motify 菜单</span>
               </div>
 
