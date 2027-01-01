@@ -395,7 +395,9 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
             data-collection-cover
             data-vt-shared={`m:${collection.id}`}
             data-hero-art
-            className="collection-hero-art w-[200px] xl:w-[236px] aspect-square rounded-[14px] shrink-0 cover-shadow ring-1 ring-white/10 overflow-hidden"
+            className={`collection-hero-art w-[200px] xl:w-[236px] aspect-square shrink-0 cover-shadow ring-1 ring-white/10 overflow-hidden ${
+              heroIconSrc ? 'rounded-[22%]' : 'rounded-[14px]'
+            }`}
           >
             {heroIconSrc ? (
               <img

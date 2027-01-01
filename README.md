@@ -3,6 +3,13 @@
 基于 Electron + React + TypeScript 的第三方酷狗概念版播放器。
 近黑底 + 暗梅紫角落氛围背景、深色半透明圆角面板（侧栏 / 主内容 / 悬浮播放条）、三张「为你精选」大卡 + 标题叠字的横排推荐卡、逐字流光歌词。
 
+## 更新日志（v0.23.17）
+
+> v0.23.17 改动（**浅色头图白角修复 · 头图清晰度提升 · 推荐歌单去重**）：
+> - **浅色模式头图白角**：默认收藏、云盘歌曲头图图标重做，透明圆角处用边缘色填平，容器圆角改为 22%，浅色下不再露白角；
+> - **头图清晰度**：两枚图标由 160×160 提升至 512×512（1024 原图生成），侧栏同步变清晰；
+> - **推荐歌单去重**：「推荐歌单」网格排除已放进「为你精选」的歌单，不再重复出现同一个歌单。
+
 ## 更新日志（v0.23.16）
 
 > v0.23.16 改动（**封面返回飞错位置修复 · 默认收藏 / 云盘歌曲页头图标**）：
@@ -59,7 +66,7 @@
 
 ## 使用说明
 
-1. 从 [GitHub Releases](https://github.com/Bagayalu67/motify/releases) 下载 `Motify.Setup.0.23.16.exe`（安装版）或 `Motify.0.23.16.exe`（便携版，双击即用）。
+1. 从 [GitHub Releases](https://github.com/Bagayalu67/motify/releases) 下载 `Motify.Setup.0.23.17.exe`（安装版）或 `Motify.0.23.17.exe`（便携版，双击即用）。
 2. 点击侧栏左上角 **头像** 打开账号与设置菜单，选择 **「登录酷狗概念版」**，在弹窗中任选：**扫码登录**（酷狗概念版 App 扫码）、**验证码登录**（手机号 + 短信验证码）或 **密码登录**（酷狗账号的手机号 / 用户名 / 邮箱 + 密码）。
 3. 登录后即可搜索、播放、同步歌单；**播放歌曲需要登录**（与酷狗官方授权接口要求一致）。
 4. 版权 / VIP 限制的歌曲：如果账号没有对应权益，接口不会返回播放地址，界面会给出提示；
@@ -89,7 +96,7 @@ npm run build
 > 图标 / 版本信息说明：若本机无法从 GitHub 下载 winCodeSign，可保持 `build.win.signAndEditExecutable: false`（否则 rcedit 步骤会报错退出）。
 > 需要让 exe 带上 Motif 图标与版本信息时，按以下步骤打包：
 > 1. `npx electron-builder --win --dir`
-> 2. 用 electron-builder 缓存里的 rcedit 写入图标与版本：`<缓存目录>\winCodeSign\<子目录>\rcedit-x64.exe release\win-unpacked\Motif.exe --set-icon build\icon.ico --set-version-string ProductName Motif --set-version-string FileDescription Motif --set-file-version 0.23.16 --set-product-version 0.23.16`
+> 2. 用 electron-builder 缓存里的 rcedit 写入图标与版本：`<缓存目录>\winCodeSign\<子目录>\rcedit-x64.exe release\win-unpacked\Motif.exe --set-icon build\icon.ico --set-version-string ProductName Motif --set-version-string FileDescription Motif --set-file-version 0.23.17 --set-product-version 0.23.17`
 > 3. `npx electron-builder --win --prepackaged release/win-unpacked`
 >
 > 图标源文件为 `build/icon.png`（1024×1024 的 Motify 图标），`build/icon.ico` 由它生成多尺寸（16–256）；侧栏 / 页头新图标位于 `desktop/src/assets/icons/`。

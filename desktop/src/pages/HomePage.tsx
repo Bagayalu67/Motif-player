@@ -137,7 +137,11 @@ export const HomePage: React.FC<HomePageProps> = ({
     return () => window.removeEventListener('resize', onResize);
   }, []);
   const playlistLimit = cols * 3;
-  const visiblePlaylists = playlists.slice(0, playlistLimit);
+  // 「为你精选」大卡已展示前两个推荐歌单，下方推荐歌单网格从剩下的歌单开始，避免同一歌单重复出现
+  const featurePlaylists = playlists.slice(0, 2);
+  const featureIds = new Set(featurePlaylists.map((p) => p.id));
+  const restPlaylists = playlists.filter((p) => !featureIds.has(p.id));
+  const visiblePlaylists = restPlaylists.slice(0, playlistLimit);
 
   const greeting = (() => {
     const h = new Date().getHours();
@@ -175,7 +179,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       onOpen: onOpenEveryday,
     },
   ];
-  playlists.slice(0, 2).forEach((pl) => {
+  featurePlaylists.forEach((pl) => {
     features.push({
       key: `playlist-${pl.id}`,
       label: '推荐歌单',
