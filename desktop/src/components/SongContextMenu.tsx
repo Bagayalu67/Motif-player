@@ -12,6 +12,8 @@ interface SongContextMenuProps {
   song?: Song;
   /** 当前是否处于可删除歌曲的用户歌单页 */
   canRemoveFromPlaylist?: boolean;
+  /** 当前处于云盘歌曲页：允许删除云盘歌曲（同步到酷狗云端） */
+  canDeleteCloudSong?: boolean;
   isFavorite?: boolean;
   onClose: () => void;
   onPlayNow: () => void;
@@ -22,6 +24,7 @@ interface SongContextMenuProps {
   onOpenArtist?: () => void;
   onOpenAlbum?: () => void;
   onRemoveFromPlaylist: () => void;
+  onDeleteCloudSong?: () => void;
   onShare: () => void;
   onCopyInfo: () => void;
   /** 打开「歌曲信息」弹窗 */
@@ -36,6 +39,7 @@ export const SongContextMenu: React.FC<SongContextMenuProps> = ({
   y,
   song,
   canRemoveFromPlaylist,
+  canDeleteCloudSong,
   isFavorite,
   onClose,
   onPlayNow,
@@ -46,6 +50,7 @@ export const SongContextMenu: React.FC<SongContextMenuProps> = ({
   onOpenArtist,
   onOpenAlbum,
   onRemoveFromPlaylist,
+  onDeleteCloudSong,
   onShare,
   onCopyInfo,
   onShowInfo,
@@ -70,7 +75,7 @@ export const SongContextMenu: React.FC<SongContextMenuProps> = ({
       left: Math.max(8, Math.min(x, window.innerWidth - WIDTH - 8)),
       top: Math.max(8, Math.min(y, window.innerHeight - h - 8)),
     });
-  }, [open, x, y, canRemoveFromPlaylist, isFavorite, song?.album]);
+  }, [open, x, y, canRemoveFromPlaylist, canDeleteCloudSong, isFavorite, song?.album]);
 
   useEffect(() => {
     if (!open) return;
@@ -155,6 +160,12 @@ export const SongContextMenu: React.FC<SongContextMenuProps> = ({
       {onOpenArtist && item('artist', '查看歌手', <UserRound className="w-[16px] h-[16px]" />, onOpenArtist)}
       {onOpenAlbum && shownSong.album && item('album', '查看专辑', <Disc3 className="w-[16px] h-[16px]" />, onOpenAlbum)}
       <div className="ly-menu-sep" />
+      {canDeleteCloudSong && onDeleteCloudSong && (
+        <>
+          {item('delete-cloud', '删除歌曲', <Trash2 className="w-[16px] h-[16px]" />, onDeleteCloudSong, true)}
+          <div className="ly-menu-sep" />
+        </>
+      )}
       {canRemoveFromPlaylist && (
         <>
           {item('remove', '从歌单删除', <Trash2 className="w-[16px] h-[16px]" />, onRemoveFromPlaylist, true)}

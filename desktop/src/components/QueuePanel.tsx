@@ -1,5 +1,6 @@
 import React from 'react';
-import { ListMusic, Trash2, X } from 'lucide-react';
+import { ListMusic, X } from 'lucide-react';
+import { BroomIcon } from './BroomIcon';
 import { Song } from '../types';
 import { AlbumArt } from './AlbumArt';
 import { formatTime } from '../utils/format';
@@ -15,6 +16,8 @@ interface QueuePanelProps {
   onPlay: (song: Song, index: number) => void;
   onRemove: (songId: string) => void;
   onClear: () => void;
+  /** 在歌词页里打开时抬高层级，盖在歌词浮层之上 */
+  elevated?: boolean;
 }
 
 export const QueuePanel: React.FC<QueuePanelProps> = ({
@@ -26,6 +29,7 @@ export const QueuePanel: React.FC<QueuePanelProps> = ({
   onPlay,
   onRemove,
   onClear,
+  elevated,
 }) => {
   // 右侧面板：从右缘 30px 滑入，关闭原路退回；只动位移与透明度
   const { mounted, ref } = useOverlaySpring(open, { preset: 'heavy', enterX: 30 });
@@ -35,7 +39,7 @@ export const QueuePanel: React.FC<QueuePanelProps> = ({
       ref={ref}
       // .lg 玻璃材质自带 position: relative，会覆盖 Tailwind 的 fixed；用内联样式保证浮层相对视口定位
       style={{ position: 'fixed' }}
-      className="fixed right-3 top-[70px] bottom-[110px] w-[388px] z-40 lg lg-float rounded-[12px] flex flex-col overflow-hidden"
+      className={`fixed right-3 top-[70px] bottom-[110px] w-[388px] ${elevated ? 'z-[70]' : 'z-40'} lg lg-float rounded-[12px] flex flex-col overflow-hidden`}
     >
       <div className="flex items-center gap-2.5 px-5 pt-5 pb-3">
         <div className="w-9 h-9 rounded-[12px] bg-white/10 border border-white/12 flex items-center justify-center">
@@ -50,7 +54,7 @@ export const QueuePanel: React.FC<QueuePanelProps> = ({
           className="icon-btn w-8 h-8"
           title="清空队列"
         >
-          <Trash2 className="w-[16px] h-[16px]" />
+          <BroomIcon className="w-[17px] h-[17px]" />
         </button>
         <button onClick={onClose} className="icon-btn w-8 h-8" title="关闭">
           <X className="w-[18px] h-[18px]" />

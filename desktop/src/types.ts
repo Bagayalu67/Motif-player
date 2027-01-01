@@ -58,6 +58,8 @@ export interface Song {
   cloud?: boolean;
   /** 云盘原始文件名（取流时传给云盘地址接口） */
   cloudName?: string;
+  /** 云盘文件 ID（删除云盘歌曲时传给云盘删除接口） */
+  cloudFileId?: number | string;
   /** 本地音乐：磁盘音频文件绝对路径（走 localmedia 协议直接播放，不请求酷狗接口） */
   localFile?: string;
 }

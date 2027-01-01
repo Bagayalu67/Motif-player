@@ -1399,6 +1399,14 @@ function normalizeCloudSong(it: any): Song | null {
     if (rest) title = rest;
   }
   const audioId = it?.kmr_album_audio_id || it?.album_audio_id || 0;
+  const rawFileId =
+    it?.fileid ?? it?.file_id ?? it?.kv_id ?? it?.kvId ?? it?.fileId ?? it?.audio_info?.fileid ?? it?.audio_info?.kv_id ?? it?.id;
+  const cloudFileId =
+    typeof rawFileId === 'number'
+      ? rawFileId
+      : typeof rawFileId === 'string' && /^\d+$/.test(rawFileId)
+        ? rawFileId
+        : undefined;
   return {
     id: `cloud:${hash}`,
     hash,
@@ -1409,6 +1417,7 @@ function normalizeCloudSong(it: any): Song | null {
     quality: ext === 'flac' ? 'flac' : undefined,
     cloud: true,
     cloudName: rawName,
+    cloudFileId: cloudFileId !== undefined && cloudFileId !== null ? cloudFileId : undefined,
     albumAudioId: audioId || undefined,
     mixSongId: audioId || undefined,
   };
@@ -1426,6 +1435,30 @@ export async function fetchCloudSongs(page = 1, pagesize = 100): Promise<CloudLi
     usedSize: Number(d.used_size ?? 0) || undefined,
     maxSize: Number(d.max_size ?? 0) || undefined,
   };
+}
+
+/** 删除云盘歌曲（同步到酷狗云端） */
+export async function deleteCloudSong(song: Song): Promise<void> {
+  if (!isLoggedInCookie()) throw new NeedLoginError('请先登录后再删除云盘歌曲');
+  const fileId = song.cloudFileId;
+  if (fileId === undefined || fileId === null || String(fileId).trim() === '' || String(fileId) === '0') {
+    throw new Error('这首云盘歌曲缺少文件 ID，无法删除，请刷新云盘列表后重试');
+  }
+  const res = await invoke('user/cloud/del', {
+    fileids: String(fileId),
+    album_audio_ids: song.albumAudioId ? String(song.albumAudioId) : '',
+  });
+  const body: any = res.body;
+  if (!body || typeof body !== 'object') throw new Error('删除云盘歌曲失败，请稍后重试');
+  const code = Number(body.error_code ?? body.errcode ?? body.code ?? 0);
+  if (code && code !== 0) {
+    if (code === 20010) throw new NeedLoginError('登录已失效，请重新登录');
+    throw new Error(body.msg || body.errmsg || body.message || '删除云盘歌曲失败');
+  }
+  const status = body.status;
+  if (status !== undefined && Number(status) !== 1 && Number(status) !== 200) {
+    throw new Error(body.msg || body.errmsg || body.message || '删除云盘歌曲失败');
+  }
 }
 
 // ---------------- 关注的艺人 ----------------

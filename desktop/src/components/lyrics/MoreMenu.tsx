@@ -7,6 +7,7 @@ import {
   Gauge,
   Info,
   LayoutGrid,
+  ListMusic,
   ListPlus,
   Share2,
   SlidersHorizontal,
@@ -29,6 +30,8 @@ interface MoreMenuProps {
   onOpenAlbum: () => void;
   /** 全屏歌词页「更多」菜单：打开音乐画报 */
   onOpenPoster?: () => void;
+  /** 全屏歌词页「更多」菜单：打开播放队列 */
+  onOpenQueue?: () => void;
   onOpenAddPlaylist: () => void;
   onOpenShare: () => void;
   onDownload?: () => void;
@@ -72,6 +75,7 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
   onOpenArtist,
   onOpenAlbum,
   onOpenPoster,
+  onOpenQueue,
   onOpenAddPlaylist,
   onOpenShare,
   onDownload,
@@ -125,6 +129,12 @@ export const MoreMenu: React.FC<MoreMenuProps> = ({
             <button className="ly-menu-item" onClick={onOpenPoster} disabled={!song}>
               <LayoutGrid className="w-[18px] h-[18px] opacity-80" />
               音乐画报
+            </button>
+          )}
+          {onOpenQueue && (
+            <button className="ly-menu-item" onClick={onOpenQueue}>
+              <ListMusic className="w-[18px] h-[18px] opacity-80" />
+              播放队列
             </button>
           )}
           <button className="ly-menu-item" onClick={onOpenAddPlaylist} disabled={!song}>

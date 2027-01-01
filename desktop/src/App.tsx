@@ -75,6 +75,7 @@ import {
   collectCloudPlaylist,
   createCloudPlaylist,
   deleteCloudPlaylist,
+  deleteCloudSong,
   fetchAlbumDetail,
   fetchAlbumSongs,
   fetchArtistDetail,
@@ -3576,6 +3577,23 @@ export const App: React.FC = () => {
     },
     [contextPlaylist, contextLocalPlaylist, localPlaylists, persistLocalPlaylists, showToast]
   );
+  const menuDeleteCloudSong = useCallback(
+    async (song: Song) => {
+      try {
+        await deleteCloudSong(song);
+        const drop = (list: Song[]) => list.filter((s) => s.id !== song.id);
+        setColSongs(drop);
+        setCloudSongs(drop);
+        const cacheKey = 'cloud:cloud';
+        const cached = colCacheRef.current.get(cacheKey);
+        if (cached) colCacheRef.current.set(cacheKey, { ...cached, songs: drop(cached.songs) });
+        showToast(`已从云盘删除《${song.title}》，并同步到酷狗云端`);
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : '删除云盘歌曲失败');
+      }
+    },
+    [showToast]
+  );
   const menuShare = useCallback(
     async (song: Song) => {
       const text = `${song.title} - ${song.artist}${song.album ? ` · ${song.album}` : ''}\n来自 Motify · 酷狗概念版`;
@@ -4594,6 +4612,7 @@ export const App: React.FC = () => {
 
       <QueuePanel
         open={showQueue}
+        elevated={showLyrics}
         queue={player.queue}
         currentSongId={player.currentSong?.id}
         isPlaying={player.isPlaying}
@@ -4661,6 +4680,7 @@ export const App: React.FC = () => {
         onOpenArtist={openArtist}
         onOpenAlbum={openAlbum}
         onOpenPoster={openPosterFromLyrics}
+        onOpenQueue={() => setShowQueue(true)}
         onAddToPlaylist={handleAddToPlaylist}
         localPlaylists={localPlaylists}
         onOpenLogin={() => {
@@ -4715,6 +4735,7 @@ export const App: React.FC = () => {
         y={songMenu?.y || 0}
         song={songMenu?.song}
         canRemoveFromPlaylist={Boolean(contextPlaylist || contextLocalPlaylist)}
+        canDeleteCloudSong={Boolean(collection && collection.kind === 'cloud')}
         isFavorite={songMenu ? favoritesSet.has(songMenu.song.id) : false}
         onClose={() => setSongMenu(null)}
         onPlayNow={() => songMenu && menuPlayNow(songMenu.song)}
@@ -4732,6 +4753,7 @@ export const App: React.FC = () => {
           }
         }}
         onRemoveFromPlaylist={() => songMenu && menuRemoveFromPlaylist(songMenu.song)}
+        onDeleteCloudSong={() => songMenu && menuDeleteCloudSong(songMenu.song)}
         onShare={() => songMenu && menuShare(songMenu.song)}
         onCopyInfo={() => songMenu && menuCopyInfo(songMenu.song)}
         onShowInfo={() => songMenu && setInfoSong(songMenu.song)}

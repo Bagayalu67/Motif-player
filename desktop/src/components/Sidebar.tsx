@@ -664,7 +664,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <Icon
                   className={`w-[17px] h-[17px] transition-colors ${active ? 'text-[#ff5b72]' : 'text-white/58'}`}
-                  strokeWidth={2.1}
+                  strokeWidth={2.4}
                 />
                 <span className="flex-1 text-left tracking-[-0.005em]">{item.label}</span>
               </button>

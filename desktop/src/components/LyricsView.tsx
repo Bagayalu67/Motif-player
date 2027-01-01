@@ -111,6 +111,8 @@ interface LyricsViewProps {
   onOpenAlbum: (song: Song) => void;
   /** 「更多」菜单里的音乐画报入口 */
   onOpenPoster?: () => void;
+  /** 「更多」菜单里的播放队列入口 */
+  onOpenQueue?: () => void;
   onAddToPlaylist: (song: Song, target: PlaylistAddTarget) => Promise<boolean>;
   onOpenLogin: () => void;
   onToast: (text: string) => void;
@@ -337,6 +339,7 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
   onDownloadSong,
   onOpenArtist,
   onOpenPoster,
+  onOpenQueue,
   onOpenAlbum,
   onAddToPlaylist,
   localPlaylists,
@@ -1140,6 +1143,14 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
                         ? () => {
                             setMoreOpen(false);
                             onOpenPoster();
+                          }
+                        : undefined
+                    }
+                    onOpenQueue={
+                      onOpenQueue
+                        ? () => {
+                            setMoreOpen(false);
+                            onOpenQueue();
                           }
                         : undefined
                     }
