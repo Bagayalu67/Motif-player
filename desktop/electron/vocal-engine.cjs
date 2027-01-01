@@ -258,35 +258,70 @@ function hanning(len) {
 }
 
 let cachedSession = null;
-let cachedSessionPath = '';
+let cachedSessionKey = '';
 let sessionPromise = null;
-let sessionPromisePath = '';
+let sessionPromiseKey = '';
+let activeProvider = 'cpu';
+let forceCpu = false;
 
-/** 加载并常驻 ONNX 推理会话（同一模型只加载一次，后续分离直接复用） */
-function getSession(ort, modelPath, threads) {
-  if (cachedSession && cachedSessionPath === modelPath) return Promise.resolve(cachedSession);
-  if (sessionPromise && sessionPromisePath === modelPath) return sessionPromise;
-  const opts = {
+function normalizeProvider() {
+  const forced = String(process.env.MOTIFY_VOCAL_EP || '').toLowerCase();
+  if (forced === 'cpu' || forced === 'dml') return forced;
+  return 'auto';
+}
+
+function providerCandidates() {
+  const pref = normalizeProvider();
+  if (pref === 'cpu' || forceCpu) return ['cpu'];
+  if (pref === 'dml') return ['dml'];
+  // Windows 自带 DirectML（随 onnxruntime-node 发布）：有独显 / 核显时比 CPU 快一个数量级，失败则回退 CPU
+  return process.platform === 'win32' ? ['dml', 'cpu'] : ['cpu'];
+}
+
+function sessionOptionsFor(provider, threads) {
+  if (provider === 'dml') {
+    return { executionProviders: ['dml'], deviceId: 0, graphOptimizationLevel: 'all' };
+  }
+  return {
     executionProviders: ['cpu'],
     intraOpNumThreads: threads,
     interOpNumThreads: 1,
     graphOptimizationLevel: 'all',
   };
-  sessionPromisePath = modelPath;
-  sessionPromise = ort.InferenceSession
-    .create(modelPath, opts)
-    .then((sess) => {
-      cachedSession = sess;
-      cachedSessionPath = modelPath;
-      return sess;
-    })
-    .finally(() => {
-      if (sessionPromisePath === modelPath) {
-        sessionPromise = null;
-        sessionPromisePath = '';
+}
+
+/** 加载并常驻 ONNX 推理会话（同一模型只加载一次，后续分离直接复用） */
+function getSession(ort, modelPath, threads) {
+  const key = `${modelPath}|${normalizeProvider()}`;
+  if (cachedSession && cachedSessionKey === key) return Promise.resolve(cachedSession);
+  if (sessionPromise && sessionPromiseKey === key) return sessionPromise;
+  sessionPromiseKey = key;
+  const candidates = providerCandidates();
+  sessionPromise = (async () => {
+    let lastErr = null;
+    for (const provider of candidates) {
+      try {
+        const sess = await ort.InferenceSession.create(modelPath, sessionOptionsFor(provider, threads));
+        activeProvider = provider;
+        cachedSession = sess;
+        cachedSessionKey = key;
+        return sess;
+      } catch (e) {
+        lastErr = e;
       }
-    });
+    }
+    throw lastErr || new Error('onnx session create failed');
+  })().finally(() => {
+    if (sessionPromiseKey === key) {
+      sessionPromise = null;
+      sessionPromiseKey = '';
+    }
+  });
   return sessionPromise;
+}
+
+function getActiveProvider() {
+  return activeProvider;
 }
 
 /** 预加载模型会话（应用启动时调用一次，之后一直在内存里复用直到退出） */
@@ -297,7 +332,22 @@ async function prepareSession(opts) {
   const ort = require('onnxruntime-node');
   const os = require('os');
   const threads = (opts && opts.threads) || Math.min(12, Math.max(4, Math.floor(os.cpus().length / 2)));
-  return getSession(ort, modelPath, threads);
+  let sess = await getSession(ort, modelPath, threads);
+  if (activeProvider === 'dml') {
+    // 预热一次推理：DirectML 会在首次执行时编译算子着色器，放到启动预加载里做，切歌后不再额外等这几秒。
+    // 若预热就失败（驱动 / 显卡不支持等），直接永久回退到 CPU 会话，后续分离不受影响。
+    try {
+      const warmIn = new Float32Array(4 * DIM_F * DIM_T);
+      await sess.run({ input: new ort.Tensor('float32', warmIn, [1, 4, DIM_F, DIM_T]) });
+    } catch (e) {
+      forceCpu = true;
+      cachedSession = null;
+      cachedSessionKey = '';
+      activeProvider = 'cpu';
+      sess = await getSession(ort, modelPath, threads);
+    }
+  }
+  return sess;
 }
 
 /**
@@ -352,19 +402,42 @@ async function separateVocals(opts) {
   const resL = new Float32Array(mixLen);
   const resR = new Float32Array(mixLen);
   const div = new Float32Array(mixLen);
-  const inBuf = new Float32Array(4 * DIM_F * DIM_T);
+  // 双缓冲输入张量：GPU 还在跑上一块时，JS 线程可以先算下一块的 STFT，互不覆盖
+  const inBufs = [new Float32Array(4 * DIM_F * DIM_T), new Float32Array(4 * DIM_F * DIM_T)];
   const inL = new Float32Array(CHUNK);
   const inR = new Float32Array(CHUNK);
   const outL = new Float32Array(CHUNK);
   const outR = new Float32Array(CHUNK);
   const dsp = buildDsp();
   const totalChunks = Math.ceil(mixLen / step);
+  const outName = sess.outputNames[0];
 
-  let chunkIndex = 0;
+  let done = 0;
+  let launched = 0;
+  // 当前在设备上跑的那一块（同一时刻只保留一份推理在飞，避免并发 Run 争用同一会话）
+  let pending = null;
+
+  const finalize = (pred, idx, actual) => {
+    dsp.istft(pred, outL, outR);
+    const win = hanning(actual);
+    for (let k = 0; k < actual; k++) {
+      const w = win[k];
+      resL[idx + k] += outL[k] * w;
+      resR[idx + k] += outR[k] * w;
+      div[idx + k] += w;
+    }
+    done++;
+    if (onProgress) onProgress(Math.min(0.99, done / totalChunks));
+  };
+
   for (let i = 0; i < mixLen; i += step) {
-    if (isCancelled && isCancelled()) return { cancelled: true };
+    if (isCancelled && isCancelled()) {
+      if (pending) await pending.promise;
+      return { cancelled: true };
+    }
     const end = Math.min(i + CHUNK, mixLen);
     const actual = end - i;
+    const inBuf = inBufs[launched & 1];
     for (let k = 0; k < CHUNK; k++) {
       const j = i + k;
       inL[k] = j < end ? mixL[j] : 0;
@@ -375,20 +448,38 @@ async function separateVocals(opts) {
       const base = c * DIM_F * DIM_T;
       inBuf.fill(0, base, base + 3 * DIM_T);
     }
-    const tensor = new ort.Tensor('float32', inBuf, [1, 4, DIM_F, DIM_T]);
-    const out = await sess.run({ input: tensor });
-    const pred = out[sess.outputNames[0]].data;
-    if (isCancelled && isCancelled()) return { cancelled: true };
-    dsp.istft(pred, outL, outR);
-    const win = hanning(actual);
-    for (let k = 0; k < actual; k++) {
-      const w = win[k];
-      resL[i + k] += outL[k] * w;
-      resR[i + k] += outR[k] * w;
-      div[i + k] += w;
+    // 上一块的推理在 STFT 期间已经跑完/接近跑完，这里取回结果
+    let prev = null;
+    if (pending) {
+      const res = await pending.promise;
+      if (res.err) throw res.err;
+      prev = { pred: res.out[outName].data, idx: pending.i, actual: pending.actual };
+      pending = null;
     }
-    chunkIndex++;
-    if (onProgress) onProgress(Math.min(0.99, chunkIndex / totalChunks));
+    // 立刻把这一块推给设备：后面的 iSTFT 与它并行
+    const tensor = new ort.Tensor('float32', inBuf, [1, 4, DIM_F, DIM_T]);
+    pending = {
+      promise: sess.run({ input: tensor }).then(
+        (out) => ({ out }),
+        (err) => ({ err })
+      ),
+      i,
+      actual,
+    };
+    launched++;
+    if (prev) {
+      if (isCancelled && isCancelled()) {
+        await pending.promise;
+        return { cancelled: true };
+      }
+      finalize(prev.pred, prev.idx, prev.actual);
+    }
+  }
+
+  if (pending) {
+    const res = await pending.promise;
+    if (res.err) throw res.err;
+    finalize(res.out[outName].data, pending.i, pending.actual);
   }
 
   const vocalsL = new Float32Array(n);
@@ -440,6 +531,7 @@ module.exports = {
   CHUNK,
   separateVocals,
   prepareSession,
+  getActiveProvider,
   interleaveToInt16,
   deinterleaveFromInt16,
   modelFilePath: (userDataDir) => path.join(userDataDir, 'models', MODEL.fileName),

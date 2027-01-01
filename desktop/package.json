@@ -1,6 +1,6 @@
 {
   "name": "motify",
-  "version": "0.23.18",
+  "version": "0.23.19",
   "private": true,
   "description": "Motify — Apple Music dark styled third-party Kugou Concept Edition desktop player for Windows 11",
   "main": "electron/main.cjs",

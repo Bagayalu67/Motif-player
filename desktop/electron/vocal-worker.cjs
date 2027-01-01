@@ -21,7 +21,7 @@ parentPort.on('message', async (msg) => {
     const t0 = Date.now();
     try {
       await engine.prepareSession({ modelPath: msg.modelPath });
-      parentPort.postMessage({ type: 'warmup-done', requestId: msg.requestId, ok: true, ms: Date.now() - t0 });
+      parentPort.postMessage({ type: 'warmup-done', requestId: msg.requestId, ok: true, ms: Date.now() - t0, provider: engine.getActiveProvider() });
     } catch (e) {
       parentPort.postMessage({
         type: 'warmup-done',

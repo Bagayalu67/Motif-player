@@ -285,7 +285,7 @@ const VocalCard: React.FC<{
               />
             </div>
             <div className="mt-1 text-[10.5px] font-medium text-white/42 leading-snug">
-              模型在启动时预加载并常驻内存，后续切歌无需再次加载；正在处理当前歌曲，完成前先用中置声道近似，完成后自动无缝切换为 AI 分轨。
+              模型在启动时预加载并常驻内存，Windows 下自动启用显卡加速；正在处理当前歌曲，完成前先用中置声道近似，完成后自动无缝切换为 AI 分轨。
             </div>
           </div>
         ) : status === 'error' ? (

@@ -730,7 +730,7 @@ function warmupVocalEngine() {
       vocalEngineReady = Boolean(msg && msg.ok);
       vocalWarmupState = vocalEngineReady ? 'ready' : 'error';
       if (vocalEngineReady) {
-        logger.info('vocal', 'startup warmup done', { ms: Date.now() - t0, workerMs: msg && msg.ms });
+        logger.info('vocal', 'startup warmup done', { ms: Date.now() - t0, workerMs: msg && msg.ms, provider: msg && msg.provider });
       } else {
         logger.warn('vocal', 'startup warmup error', { ms: Date.now() - t0, error: msg && msg.message });
       }

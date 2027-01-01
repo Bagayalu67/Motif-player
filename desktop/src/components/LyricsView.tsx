@@ -409,11 +409,8 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
     if (!t || typeof t.closest !== 'function') return;
     if (t.closest('button, a, input, textarea, select, [role="slider"], [role="menu"], [data-ly-popover], [data-no-drag], .lg-scroll')) return;
     dragRef.current = { id: e.pointerId, y0: e.clientY, lastY: e.clientY, lastT: performance.now(), v: 0, active: false };
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
+    // 注意：不能在 pointerdown 上立刻 setPointerCapture——捕获后 pointerup / click 都会改派到浮层根节点，
+    // 歌词行等子元素的 onClick 将永远收不到（表现为「点歌词没反应」）。等真正开始下拉（超过阈值）再捕获。
   };
 
   const onSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -427,6 +424,11 @@ export const LyricsView: React.FC<LyricsViewProps> = ({
     if (!d.active) {
       if (dy < 10) return;
       d.active = true;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
     }
     const now = performance.now();
     const dt = Math.max(1, now - d.lastT);
