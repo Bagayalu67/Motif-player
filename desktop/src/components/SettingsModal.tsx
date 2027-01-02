@@ -10,6 +10,7 @@ import {
   Eye,
   FolderCog,
   FolderOpen,
+  FolderSync,
   GripVertical,
   Heart,
   Keyboard,
@@ -24,16 +25,21 @@ import {
   Rows2,
   Rows3,
   ScrollText,
+  DatabaseBackup,
   Sparkles,
+  Volume2,
   X,
 } from 'lucide-react';
 import { DesktopLyricsConfig, UserProfile } from '../types';
+import { moveByGap } from '../utils/reorder';
 import {
   AppSettings,
   DEFAULT_HOME_LAYOUT,
   DEFAULT_SETTINGS,
+  exportAllData,
   HOME_MODULE_DEFS,
   HomeLayoutItem,
+  importAllData,
 } from '../services/storage';
 import { Slider } from './Slider';
 import { copyRecentLogs, getLogInfo, openLogFolder } from '../services/logger';
@@ -90,7 +96,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [layoutDropIndex, setLayoutDropIndex] = useState<number | null>(null);
   const layoutListRef = useRef<HTMLDivElement | null>(null);
   const latestRef = useRef(settings);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [dlConfig, setDlConfig] = useState<DesktopLyricsConfig>({ mode: 'double', locked: false, mouseThrough: false });
+  const [apiStats, setApiStats] = useState<{
+    uptimeMs: number;
+    cacheEntries: number;
+    inflight: number;
+    routes: Array<{
+      route: string;
+      calls: number;
+      failures: number;
+      cacheHits: number;
+      staleHits: number;
+      avgMs: number;
+      maxMs: number;
+      lastError?: string;
+    }>;
+  } | null>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [cacheClearing, setCacheClearing] = useState(false);
+  const loadApiStats = () => {
+    const api = window.electronAPI;
+    if (!api?.kgStats) return;
+    setStatsLoading(true);
+    api
+      .kgStats()
+      .then((res) => setApiStats(res || null))
+      .catch(() => undefined)
+      .finally(() => setStatsLoading(false));
+  };
 
   useEffect(() => {
     if (!open) {
@@ -105,6 +139,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     getLogInfo()
       .then((info) => setLogDir(info.dir || ''))
       .catch(() => undefined);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    loadApiStats();
   }, [open]);
 
   useEffect(() => {
@@ -152,6 +191,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       .catch(() => undefined);
   };
 
+  // ----- 数据备份：歌单 / 收藏 / 设置一键导出与导入 -----
+  const handleExportBackup = () => {
+    try {
+      const payload = exportAllData();
+      const stamp = payload.exportedAt.slice(0, 10).replace(/-/g, '');
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Motify-backup-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      onToast?.('已导出备份文件（歌单 / 收藏 / 设置，不含登录凭据）');
+    } catch (e) {
+      onToast?.(`导出失败：${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  const handleImportBackupFile = (file: File | null | undefined) => {
+    if (!file) return;
+    if (file.size > 30 * 1024 * 1024) {
+      onToast?.('备份文件过大（超过 30 MB），已取消导入');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || ''));
+        const res = importAllData(parsed);
+        if (!res.ok) {
+          onToast?.(`导入失败：${res.error || '文件内容无法识别'}`);
+          return;
+        }
+        onToast?.(`已导入 ${res.imported} 项数据，正在重新加载…`);
+        setTimeout(() => window.location.reload(), 600);
+      } catch (e) {
+        onToast?.(`导入失败：${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+    reader.onerror = () => onToast?.('读取备份文件失败');
+    reader.readAsText(file);
+  };
+
   const layout: HomeLayoutItem[] =
     homeLayout && homeLayout.length ? homeLayout : DEFAULT_HOME_LAYOUT.map((m) => ({ ...m }));
   const visibleModuleCount = layout.filter((m) => m.visible).length;
@@ -192,15 +275,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (dragLayoutId && layoutDropIndex !== null) {
       const from = layout.findIndex((m) => m.id === dragLayoutId);
       if (from >= 0) {
-        // 插入到第 layoutDropIndex 个间隙：原数组移除拖动项后，位于其后的插入点要左移一位
-        let to = layoutDropIndex;
-        if (from < to) to -= 1;
-        if (to !== from) {
-          const next = [...layout];
-          const [moved] = next.splice(from, 1);
-          next.splice(Math.max(0, Math.min(next.length, to)), 0, moved);
-          onChangeHomeLayout(next);
-        }
+        const next = moveByGap(layout, from, layoutDropIndex);
+        onChangeHomeLayout(next);
       }
     }
     setDragLayoutId(null);
@@ -674,6 +750,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 desc: '播放酷狗在线歌曲时，把听歌统计（云端听歌历史）与听歌时长（播放上报 / 等级时长）同步到已登录的酷狗账号',
                 value: settings.cloudListenSync !== false,
               },
+              {
+                key: 'replayGain' as const,
+                icon: Volume2,
+                title: '响度均衡（ReplayGain）',
+                desc: '读取本地音乐文件里的 R128 / ReplayGain 响度标签并自动补偿音量，不同歌曲之间不再忽大忽小',
+                value: Boolean(settings.replayGain),
+              },
+              {
+                key: 'localAutoWatch' as const,
+                icon: FolderSync,
+                title: '本地音乐文件夹自动监听',
+                desc: '本地音乐文件夹里新增、删除或修改音频文件时，自动刷新本地曲库',
+                value: settings.localAutoWatch !== false,
+              },
             ].map((row, idx) => {
               const Icon = row.icon;
               return (
@@ -801,6 +891,132 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <ScrollText className="w-3.5 h-3.5" />
                   复制
                 </span>
+              </div>
+            </div>
+            <div className="h-px bg-white/8" />
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[13.5px] font-semibold">数据备份</div>
+                <div className="text-[11px] text-white/32 mt-1 leading-relaxed">
+                  把歌单、收藏、听歌统计与全部设置导出为一个 JSON 文件，换机或重装后可一键恢复（不包含登录凭据）。
+                </div>
+              </div>
+              <div className="flex flex-col gap-1.5 shrink-0 w-[118px]">
+                <button
+                  type="button"
+                  data-backup="export"
+                  onClick={handleExportBackup}
+                  className="chip h-8 text-[12px] w-full justify-center hover:!bg-white/20"
+                  title="导出备份文件"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  导出备份
+                </button>
+                <button
+                  type="button"
+                  data-backup="import"
+                  onClick={() => backupInputRef.current?.click()}
+                  className="chip h-8 text-[12px] w-full justify-center hover:!bg-white/20"
+                  title="从备份文件恢复"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  导入恢复
+                </button>
+                <input
+                  ref={backupInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files && e.target.files[0];
+                    handleImportBackupFile(file);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+            </div>
+            <div className="h-px bg-white/8" />
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[13.5px] font-semibold flex items-center gap-2">
+                  <span>接口诊断</span>
+                  {apiStats ? (
+                    <span className="chip h-5 px-2 text-[10px] !bg-white/10 text-white/60">
+                      缓存 {apiStats.cacheEntries} 条{apiStats.inflight > 0 ? ` · 进行中 ${apiStats.inflight}` : ''}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="text-[11px] text-white/32 mt-1 leading-relaxed">
+                  按接口统计请求次数、失败次数、缓存命中率与平均耗时；本地缓存可随时清空，不会影响登录与歌单。
+                </div>
+                {apiStats && apiStats.routes.length ? (
+                  <div className="mt-2 rounded-xl bg-black/20 border border-white/8 overflow-hidden">
+                    <div className="grid grid-cols-[1fr_44px_44px_52px_56px] gap-1 px-2.5 py-1.5 text-[10px] text-white/35 border-b border-white/8">
+                      <span>接口</span>
+                      <span className="text-right">请求</span>
+                      <span className="text-right">失败</span>
+                      <span className="text-right">缓存</span>
+                      <span className="text-right">平均</span>
+                    </div>
+                    <div className="max-h-[168px] overflow-y-auto">
+                      {apiStats.routes
+                        .slice()
+                        .sort((a, b) => b.calls - a.calls)
+                        .map((r) => (
+                          <div
+                            key={r.route}
+                            className="grid grid-cols-[1fr_44px_44px_52px_56px] gap-1 px-2.5 py-1 text-[10.5px] text-white/60"
+                            title={r.lastError ? `最近错误：${r.lastError}` : undefined}
+                          >
+                            <span className="truncate text-white/70">{r.route}</span>
+                            <span className="text-right tabular-nums">{r.calls}</span>
+                            <span className={`text-right tabular-nums ${r.failures > 0 ? 'text-rose-300' : ''}`}>
+                              {r.failures}
+                            </span>
+                            <span className="text-right tabular-nums">{r.cacheHits + r.staleHits}</span>
+                            <span className="text-right tabular-nums">{r.avgMs}ms</span>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-2 text-[11px] text-white/28">
+                    {apiStats ? '本次运行还没有接口调用记录' : '统计数据仅在桌面端可用'}
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-col gap-1.5 shrink-0 w-[118px]">
+                <button
+                  type="button"
+                  onClick={loadApiStats}
+                  disabled={statsLoading}
+                  className="chip h-8 text-[12px] w-full justify-center hover:!bg-white/20 disabled:opacity-55"
+                  title="刷新接口统计"
+                >
+                  <RotateCcw className={`w-3.5 h-3.5 ${statsLoading ? 'animate-spin' : ''}`} />
+                  刷新统计
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (cacheClearing) return;
+                    setCacheClearing(true);
+                    window.electronAPI
+                      ?.kgClearCache?.()
+                      .then((ok) => {
+                        onToast?.(ok ? '已清空接口缓存' : '清空接口缓存失败');
+                        loadApiStats();
+                      })
+                      .catch(() => onToast?.('清空接口缓存失败'))
+                      .finally(() => setCacheClearing(false));
+                  }}
+                  disabled={cacheClearing}
+                  className="chip h-8 text-[12px] w-full justify-center hover:!bg-white/20 disabled:opacity-55"
+                  title="清空接口缓存"
+                >
+                  <DatabaseBackup className="w-3.5 h-3.5" />
+                  清空缓存
+                </button>
               </div>
             </div>
           </div>

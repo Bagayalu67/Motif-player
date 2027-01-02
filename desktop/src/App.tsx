@@ -1,5 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { DockTitleContext } from './components/PageHeader';
@@ -7,7 +6,6 @@ import type { DockTitle } from './components/PageHeader';
 import { umbrellaProgress } from './motion/umbrella';
 import { PlayerBar } from './components/PlayerBar';
 import { BackdropEcho } from './components/BackdropEcho';
-import { prefersReducedMotion } from './motion/reducedMotion';
 import { installPressFeedback } from './motion/press';
 import { QueuePanel } from './components/QueuePanel';
 import { setOverlayHost } from './components/Overlay';
@@ -15,12 +13,13 @@ import { SongContextMenu } from './components/SongContextMenu';
 import { ContextMenu, CtxMenuItem } from './components/ContextMenu';
 import { ArrowUp, ClipboardPaste, Copy, ListChecks, Scissors } from 'lucide-react';
 import { getRegisteredSong } from './components/SongList';
-import { AddToPlaylistModal } from './components/lyrics/AddToPlaylistModal';
-import { SongInfoModal } from './components/lyrics/SongInfoModal';
-import { CloudUploadModal } from './components/CloudUploadModal';
-import { LyricsView } from './components/LyricsView';
-import { LoginModal } from './components/LoginModal';
-import { SettingsModal } from './components/SettingsModal';
+const AddToPlaylistModal = lazy(() => import('./components/lyrics/AddToPlaylistModal').then((m) => ({ default: m.AddToPlaylistModal })));
+const SongInfoModal = lazy(() => import('./components/lyrics/SongInfoModal').then((m) => ({ default: m.SongInfoModal })));
+const CloudUploadModal = lazy(() => import('./components/CloudUploadModal').then((m) => ({ default: m.CloudUploadModal })));
+const LyricsView = lazy(() => import('./components/LyricsView').then((m) => ({ default: m.LyricsView })));
+import { ErrorBoundary } from './components/ErrorBoundary';
+const LoginModal = lazy(() => import('./components/LoginModal').then((m) => ({ default: m.LoginModal })));
+const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
 import { HomePage } from './pages/HomePage';
 import { SearchPage } from './pages/SearchPage';
 import type { SearchTab } from './pages/SearchPage';
@@ -29,13 +28,15 @@ import { LibraryPage } from './pages/LibraryPage';
 import { ArtistsPage } from './pages/ArtistsPage';
 import { ArtistAlbumsPage } from './pages/ArtistAlbumsPage';
 import { PlaylistsPage } from './pages/PlaylistsPage';
-import { ListenTogetherPage } from './pages/ListenTogetherPage';
-import { StatsPage } from './pages/StatsPage';
-import { LocalMusicPage } from './pages/LocalMusicPage';
-import { DownloadsPage } from './pages/DownloadsPage';
+const ListenTogetherPage = lazy(() => import('./pages/ListenTogetherPage').then((m) => ({ default: m.ListenTogetherPage })));
+const StatsPage = lazy(() => import('./pages/StatsPage').then((m) => ({ default: m.StatsPage })));
+const LocalMusicPage = lazy(() => import('./pages/LocalMusicPage').then((m) => ({ default: m.LocalMusicPage })));
+const DownloadsPage = lazy(() => import('./pages/DownloadsPage').then((m) => ({ default: m.DownloadsPage })));
 import { CollectionView } from './pages/CollectionView';
-import { PosterWall } from './components/poster-wall/PosterWall';
+const PosterWall = lazy(() => import('./components/poster-wall/PosterWall').then((m) => ({ default: m.PosterWall })));
+const CommandPalette = lazy(() => import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })));
 import { usePlayer } from './hooks/usePlayer';
+import { useAppTheme } from './hooks/useAppTheme';
 import { useListenTogether } from './hooks/useListenTogether';
 import { cloudListenDebug, useCloudListenSync } from './hooks/useCloudListenSync';
 import {
@@ -63,9 +64,9 @@ import {
   TaskbarLyricsState,
   UserProfile,
 } from './types';
-import { convertLyricLines } from './utils/hanzi';
+import { convertLyricLines, ensureHanziLoaded, isHanziLoaded } from './utils/hanzi';
 import { copyToClipboard } from './utils/clipboard';
-import { applyCoverColors, CoverColors, extractCoverColors } from './utils/coverColor';
+import { rememberVtCover, withPageTransition, type NavDir } from './utils/viewTransition';
 import {
   addSongToPlaylist,
   AlbumInfo,
@@ -121,7 +122,7 @@ import {
   SearchArtist,
 } from './services/kugou';
 import { log } from './services/logger';
-import { chooseLocalMusicFolder, scanLocalMusic } from './services/localMusic';
+import { chooseLocalMusicFolder, matchSongForLyric, scanLocalMusic } from './services/localMusic';
 import {
   pickCloudUploadFiles,
   uploadCloudFileToApi,
@@ -260,177 +261,6 @@ async function readClipboardText(): Promise<string> {
   }
 }
 
-type ViewTransitionDocument = Document & {
-  startViewTransition?: (cb: () => void | Promise<void>) => { finished: Promise<void> };
-};
-
-/** 导航方向：同级切 tab / 进入集合 / 返回上一层，对应三套转场语言 */
-type NavDir = 'tab' | 'forward' | 'back';
-
-let vtToken = 0;
-/** 当前已应用到 <html data-theme> 的外观（'dark' | 'light'）；首次应用/相同外观不做圆形过渡 */
-let appliedTheme: string | null = null;
-/** 最近一次 pointerdown 命中的带 key 模块（卡片 / 集合头图），用于页面切换时让两页共有的模块平滑过渡 */
-let pendingShared: { el: HTMLElement; key: string } | null = null;
-/** 最近一次「进入集合页」实际命中的来源卡片（供返回时精确 FLIP 回原位，避免同名卡片误匹配到顶部大卡） */
-let lastForwardSrc: { el: HTMLElement; key: string } | null = null;
-
-export function rememberVtCover(target: EventTarget | null): void {
-  const t = target as Element | null;
-  if (!t || typeof t.closest !== 'function') {
-    pendingShared = null;
-    return;
-  }
-  if (t.closest('[data-no-vt]')) {
-    pendingShared = null;
-    return;
-  }
-  const host = t.closest('[data-vt-key], [data-vt-shared]') as HTMLElement | null;
-  // 卡片内部的功能按钮（播放 / 收藏等）不触发共享元素过渡；
-  // 只有按钮自身就是卡片入口（带 data-vt-key，如艺人卡片）时才允许
-  const btn = t.closest('button') as HTMLElement | null;
-  if (!host || (btn && !btn.hasAttribute('data-vt-key'))) {
-    pendingShared = null;
-    return;
-  }
-  const key = host.getAttribute('data-vt-key') || host.getAttribute('data-vt-shared');
-  const el = (host.matches('[data-vt-shared]') ? host : host.querySelector('[data-vt-shared]')) as HTMLElement | null;
-  pendingShared = key && el ? { el, key } : null;
-}
-
-/** 在文档里按 key 找共享元素（取第一个可见的；同名元素只命名一个，避免 view-transition-name 冲突） */
-function findSharedByKey(key: string, exclude?: Element | null): HTMLElement | null {
-  const all = Array.from(document.querySelectorAll<HTMLElement>('[data-vt-shared]'));
-  for (const el of all) {
-    if (el === exclude) continue;
-    if (el.getAttribute('data-vt-shared') !== key) continue;
-    const r = el.getBoundingClientRect();
-    if (r.width < 4 || r.height < 4) continue;
-    return el;
-  }
-  return null;
-}
-
-/** 集合页 ↔ 集合页（艺人页 → 专辑页 / 专辑页 → 艺人页）时头图位置不变，直接让旧头图 FLIP 成新头图 */
-const COLLECTION_CARRY = '\u0000collection-cover';
-
-/** 页面切换统一走 View Transitions API，并按方向区分：
- *  - tab：新页 6px 上浮淡入 + 旧页后段淡出（主滚动区命名快照，侧栏 / 播放条不动）；
- *  - forward（进集合）：整屏交叉 + 两页共有的模块（被点中的卡片封面 ↔ 集合头图，按 data-vt-shared 的 key 匹配）FLIP 过去；
- *  - back：新页自左滑入、旧页向右退出 + 集合头图 FLIP 回来源页的卡片封面（来源页也是集合页时 FLIP 到它的头图）。
- *  连续点击时新转场会自动跳过旧的（skipTransition），不会排队卡顿。 */
-function withPageTransition(run: () => void, dir: NavDir = 'tab', carryCover = false): void {
-  const doc = document as ViewTransitionDocument;
-  const root = document.documentElement;
-  if (!doc.startViewTransition || prefersReducedMotion()) {
-    run();
-    return;
-  }
-  const token = ++vtToken;
-  let srcEl: HTMLElement | null = null;
-  let sharedKey: string | null = null;
-  if (dir === 'forward') {
-    const hit = pendingShared as { el: HTMLElement; key: string } | null;
-    if (hit && hit.el.isConnected && hit.el.getBoundingClientRect().width >= 4) {
-      srcEl = hit.el;
-      sharedKey = hit.key;
-      // 记录实际点击的卡片，返回时精确回到它，而不是按 key 重新找（顶部大卡可能与下排卡同名）
-      lastForwardSrc = { el: hit.el, key: hit.key };
-    } else if (carryCover) {
-      const el = document.querySelector('[data-collection-cover]') as HTMLElement | null;
-      if (el && el.getBoundingClientRect().width >= 4) {
-        srcEl = el;
-        sharedKey = COLLECTION_CARRY;
-        lastForwardSrc = null;
-      }
-    } else {
-      lastForwardSrc = null;
-    }
-  } else if (dir === 'back') {
-    // 从集合页返回：旧页的集合头图与来源页的卡片封面（或另一个集合页的头图）共享过渡
-    const el = document.querySelector('[data-collection-cover]') as HTMLElement | null;
-    const k = el?.getAttribute('data-vt-shared');
-    if (el && k) {
-      srcEl = el;
-      sharedKey = k;
-    }
-  }
-  pendingShared = null;
-  let namedDest: HTMLElement | null = null;
-
-  const cleanup = () => {
-    if (vtToken === token && root.dataset.vt === dir) delete root.dataset.vt;
-    if (srcEl) srcEl.style.viewTransitionName = '';
-    if (namedDest) namedDest.style.viewTransitionName = '';
-  };
-
-  try {
-    root.dataset.vt = dir;
-    if (srcEl) srcEl.style.viewTransitionName = 'vt-cover';
-    const transition = doc.startViewTransition(() => {
-      flushSync(run);
-      if (sharedKey) {
-        let dest: HTMLElement | null = null;
-        if (sharedKey === COLLECTION_CARRY) {
-          dest = document.querySelector('[data-collection-cover]') as HTMLElement | null;
-        } else {
-          // 返回时优先用进入集合页实际点击的那张卡（精确回到原位），再回退到按 key 查找
-          if (
-            dir === 'back' &&
-            lastForwardSrc &&
-            lastForwardSrc.key === sharedKey &&
-            lastForwardSrc.el.isConnected &&
-            lastForwardSrc.el.getBoundingClientRect().width >= 4 &&
-            lastForwardSrc.el !== srcEl
-          ) {
-            dest = lastForwardSrc.el;
-          } else {
-            dest = findSharedByKey(sharedKey, srcEl);
-          }
-          if (!dest && dir === 'back') dest = document.querySelector('[data-collection-cover]') as HTMLElement | null;
-        }
-        if (dest && dest !== srcEl) {
-          namedDest = dest;
-          dest.style.viewTransitionName = 'vt-cover';
-        }
-      }
-    });
-    transition.finished.finally(cleanup);
-  } catch {
-    cleanup();
-    run();
-  }
-}
-
-/** 深浅模式切换：整窗一张快照，新主题从屏幕正中心以圆形范围（clip-path circle）扩展铺满全屏。
- *  圆半径按窗口对角线取（中心到最远角），写在 --vt-reveal-r 上交给 CSS 关键帧；所有命名快照关掉，
- *  让侧栏 / 播放条 / 弹窗和主内容一起被圆形裁切。方向（转深 / 转浅）由新主题快照本身决定。 */
-let themeVtToken = 0;
-function withThemeTransition(apply: () => void): void {
-  const doc = document as ViewTransitionDocument;
-  const root = document.documentElement;
-  if (!doc.startViewTransition || prefersReducedMotion()) {
-    apply();
-    return;
-  }
-  const token = ++themeVtToken;
-  const radius = Math.ceil(Math.hypot(window.innerWidth, window.innerHeight) / 2) + 2;
-  root.style.setProperty('--vt-reveal-r', `${radius}px`);
-  const cleanup = () => {
-    root.style.removeProperty('--vt-reveal-r');
-    if (themeVtToken === token && root.dataset.vt === 'theme') delete root.dataset.vt;
-  };
-  try {
-    root.dataset.vt = 'theme';
-    const transition = doc.startViewTransition(() => {
-      apply();
-    });
-    transition.finished.finally(cleanup);
-  } catch {
-    cleanup();
-    apply();
-  }
-}
 
 export const App: React.FC = () => {
   // ---------- navigation ----------
@@ -696,7 +526,9 @@ export const App: React.FC = () => {
     };
   }, []);
   const [showSettings, setShowSettings] = useState(false);
+  const [showCommand, setShowCommand] = useState(false);
   const [showLyrics, setShowLyrics] = useState(false);
+  const toggleFavoriteRef = useRef<(() => void) | null>(null);
   const [showQueue, setShowQueue] = useState(false);
   /** 音乐画报模式：全屏封面拼贴画报（来自某个歌单的歌曲） */
   const [poster, setPoster] = useState<{ title: string; songs: Song[] } | null>(null);
@@ -1014,6 +846,24 @@ export const App: React.FC = () => {
     void rescanLocalMusic(false);
   }, [rescanLocalMusic]);
 
+  // 文件夹监听：本地音乐目录里的文件增删改后自动重新入库（静默刷新，不打扰当前播放）
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api?.onLocalMusicChanged) return;
+    let timer = 0;
+    const off = api.onLocalMusicChanged(() => {
+      if (timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        void rescanLocalMusic(false);
+      }, 500);
+    });
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      off();
+    };
+  }, [rescanLocalMusic]);
+
   const addLocalMusicFolder = useCallback(async () => {
     try {
       const picked = await chooseLocalMusicFolder();
@@ -1252,6 +1102,7 @@ export const App: React.FC = () => {
     onQualityResolved,
     crossfade: crossfadeCfg,
     isFollowing: () => followRef.current,
+    replayGain: settings.replayGain,
   });
 
   // ---------- 一起听（Listen Together） ----------
@@ -1269,9 +1120,22 @@ export const App: React.FC = () => {
   }, []);
   const descOffset = settings.lyricOffset || 0;
   // 歌词字体地区转换（简体 / 台湾正体 / 香港繁体 / 澳门繁体）：统一在源头转换，歌词页、桌面歌词、状态栏歌词、分享图共用
+  // OpenCC 字典按需异步加载：选非简体时先触发加载，加载完成后再重算一次
+  const [hanziTick, setHanziTick] = useState(0);
+  useEffect(() => {
+    const script = settings.lyricScript || 'sc';
+    if (isHanziLoaded(script)) return;
+    let alive = true;
+    ensureHanziLoaded(script).then(() => {
+      if (alive) setHanziTick((n) => n + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [settings.lyricScript]);
   const lyricLines = useMemo(
     () => convertLyricLines(lyrics, settings.lyricScript || 'sc'),
-    [lyrics, settings.lyricScript]
+    [lyrics, settings.lyricScript, hanziTick]
   );
   const ltLyric = useMemo(() => {
     const t = player.currentTime + descOffset;
@@ -1346,13 +1210,30 @@ export const App: React.FC = () => {
     setLyrics([]);
     setHasTranslation(false);
     setLyricLoading(true);
-    fetchLyric(song).then((res) => {
+    const load = async () => {
+      let target = song;
+      // 本地歌曲没有酷狗 hash：先用「标题 + 歌手」匹配在线曲目，再取歌词并补齐缺失封面
+      if (song.id.startsWith('local-')) {
+        const online = await matchSongForLyric(song).catch(() => null);
+        if (lyricReqRef.current !== myReq) return;
+        if (online) {
+          target = online;
+          if (!song.coverUrl && online.coverUrl) {
+            const cover = online.coverUrl;
+            setLocalMusicSongs((prev) =>
+              prev.map((s) => (s.id === song.id && !s.coverUrl ? { ...s, coverUrl: cover, coverUrls: [cover] } : s))
+            );
+          }
+        }
+      }
+      const res = await fetchLyric(target).catch(() => ({ lines: [], hasTranslation: false }));
       lyricCacheRef.current.set(song.id, res);
       if (lyricReqRef.current !== myReq) return;
       setLyrics(res.lines);
       setHasTranslation(res.hasTranslation);
       setLyricLoading(false);
-    });
+    };
+    void load();
   }, [player.currentSong]);
 
   // 高潮片段：酷狗 concept 版提供的副歌/高潮区间，用于进度条上的可点击节点
@@ -1459,11 +1340,22 @@ export const App: React.FC = () => {
     else if (cmd === 'seek-forward') p.seek((p.currentTime || 0) + 10);
     else if (cmd === 'seek-backward') p.seek(Math.max(0, (p.currentTime || 0) - 10));
     else if (cmd === 'open-settings') setShowSettings(true);
+    else if (cmd === 'toggle-like') toggleFavoriteRef.current?.();
     else if (cmd.startsWith('seek:')) {
       const t = Number(cmd.slice(5));
       if (Number.isFinite(t)) p.seek(Math.max(0, t));
     }
   }, []);
+
+  // 任务栏缩略图按钮：同步当前曲目状态
+  useEffect(() => {
+    const song = player.currentSong;
+    window.electronAPI?.sendPlayerState?.({
+      hasTrack: Boolean(song && song.id),
+      playing: Boolean(player.isPlaying),
+      liked: Boolean(song && favoritesSet.has(song.id)),
+    });
+  }, [player.currentSong, player.isPlaying, favoritesSet]);
 
   useEffect(() => {
     const api = window.electronAPI;
@@ -1476,6 +1368,7 @@ export const App: React.FC = () => {
     const offCmd = api.onLyricsCommand?.((cmd) => runPlayerCommand(cmd));
     const offTray = api.onTrayCommand?.((cmd) => runPlayerCommand(cmd));
     const offMedia = api.onMediaKey?.((cmd) => runPlayerCommand(cmd));
+    const offPlayerCmd = api.onPlayerCommand?.((cmd) => runPlayerCommand(cmd));
     // 任务栏歌词窗口
     api
       .getTaskbarLyricsState?.()
@@ -1488,6 +1381,7 @@ export const App: React.FC = () => {
       offCmd?.();
       offTray?.();
       offMedia?.();
+      offPlayerCmd?.();
       offBarClosed?.();
       offBarCmd?.();
     };
@@ -1789,6 +1683,8 @@ export const App: React.FC = () => {
 
   // ----- 下载当前歌曲（进度与结果同步到下载中心记录） -----
   const downloadMetaRef = useRef<Record<string, { title: string; lastPct: number; dirLabel: string }>>({});
+  /** 下载完成后延迟重扫本地音乐的防抖计时器：多首连续完成时合并为一次静默重扫 */
+  const downloadRescanTimerRef = useRef<number>(0);
   useEffect(() => {
     const off = window.electronAPI?.onDownloadProgress?.((info) => {
       if (info.error) {
@@ -1834,6 +1730,13 @@ export const App: React.FC = () => {
         const name = info.path ? info.path.split(/[\\/]/).pop() : '';
         showToast(`已下载：${name || meta.title}（保存在 ${meta.dirLabel}）`);
         log.info('download', 'completed', { path: info.path });
+        // 下载完成即静默重扫本地音乐，保证「下载中心」与「本地音乐」两处状态一致，
+        // 不依赖 fs.watch 的可靠性（Windows 上对新建/重命名事件可能丢失）。
+        if (downloadRescanTimerRef.current) window.clearTimeout(downloadRescanTimerRef.current);
+        downloadRescanTimerRef.current = window.setTimeout(() => {
+          downloadRescanTimerRef.current = 0;
+          void rescanLocalMusic(false);
+        }, 600);
         return;
       }
       if (info.total && info.total > 0 && info.received) {
@@ -1846,9 +1749,11 @@ export const App: React.FC = () => {
     });
     return () => {
       if (off) off();
+      if (downloadRescanTimerRef.current) window.clearTimeout(downloadRescanTimerRef.current);
     };
-  }, [showToast, persistDownloads]);
+  }, [showToast, persistDownloads, rescanLocalMusic]);
 
+  const downloadQueuedRef = useRef<Set<string>>(new Set());
   const handleDownloadSong = useCallback(
     async (song: Song) => {
       const api = window.electronAPI;
@@ -1896,6 +1801,12 @@ export const App: React.FC = () => {
           url: resolved.url,
           fileName: `${song.artist} - ${song.title}`,
           dir: settings.downloadDir || undefined,
+          meta: {
+            title: song.title,
+            artist: song.artist,
+            album: song.album,
+            coverUrl: song.coverUrl,
+          },
         });
         if (!result?.ok) {
           delete downloadMetaRef.current[id];
@@ -1916,11 +1827,54 @@ export const App: React.FC = () => {
             : [{ ...baseRecord, status: 'error' as const, error: msg, finishedAt: Date.now() }, ...prev]
         );
         showToast(`下载失败：${msg}`);
+      } finally {
+        downloadQueuedRef.current.delete(song.id);
       }
     },
     [settings.quality, settings.downloadDir, showToast, persistDownloads]
   );
   handleDownloadSongRef.current = handleDownloadSong;
+
+  /** 批量下载：按顺序排队，最多同时 2 个任务，已在队列里的歌曲不会重复加入 */
+  const handleDownloadSongs = useCallback(
+    async (songs: Song[]) => {
+      const api = window.electronAPI;
+      if (!api?.downloadSong) {
+        showToast('当前环境不支持下载');
+        return;
+      }
+      const seen = new Set<string>();
+      const queue: Song[] = [];
+      for (const song of songs || []) {
+        if (!song || !song.id || seen.has(song.id)) continue;
+        if (song.localFile || song.id.startsWith('local-')) continue;
+        seen.add(song.id);
+        if (downloadQueuedRef.current.has(song.id)) continue;
+        queue.push(song);
+      }
+      if (!queue.length) {
+        showToast(seen.size ? '这些歌曲已经在下载队列中' : '没有可下载的歌曲');
+        return;
+      }
+      for (const song of queue) downloadQueuedRef.current.add(song.id);
+      showToast(`已加入下载队列：${queue.length} 首`);
+      log.info('download', 'batch queued', { count: queue.length });
+      const worker = async () => {
+        for (;;) {
+          const song = queue.shift();
+          if (!song) return;
+          try {
+            await handleDownloadSong(song);
+          } catch (e) {
+            /* 单首失败不影响后续 */
+          }
+        }
+      };
+      await Promise.all([worker(), worker()]);
+      showToast(`批量下载结束（共 ${seen.size} 首）`);
+    },
+    [handleDownloadSong, showToast]
+  );
 
   // ---------- favorites / playback handlers ----------
   const persistLocalFavorites = useCallback((updater: (prev: Song[]) => Song[]) => {
@@ -1999,6 +1953,11 @@ export const App: React.FC = () => {
       loadUserPlaylists,
     ]
   );
+
+  toggleFavoriteRef.current = () => {
+    const curSong = playerRef.current?.currentSong;
+    if (curSong) void toggleFavorite(curSong);
+  };
 
   const handlePlayFromList = useCallback(
     (song: Song, list: Song[]) => {
@@ -3641,110 +3600,8 @@ export const App: React.FC = () => {
     setShowLyrics(true);
   }, [player, everyday, showToast]);
 
-  // ---------- theme CSS variables ----------
-  useEffect(() => {
-    const root = document.documentElement;
-    // 材质透光度 t（0 最实 → 1 最透），0.5 = 默认观感（= 旧版「面板厚度 50%」：模糊 20px、底色 alpha 0.620）
-    //   t 越小越厚实（模糊重、底色不透明度高）；t 越大越通透（模糊轻、底色透明度高）
-    const t = Math.min(1, Math.max(0, Number(settings.glassIntensity) || 0));
-    const blur = t <= 0.5 ? 47.6 - 55.2 * t : 20 - 24 * (t - 0.5);
-    const alpha = t <= 0.5 ? 0.86 - 0.48 * t : 0.62 - 0.52 * (t - 0.5);
-    root.style.setProperty('--glass-blur', `${Math.round(blur)}px`);
-    root.style.setProperty('--glass-a', alpha.toFixed(3));
-
-    // 浮层（弹窗 / 右键菜单 / 头像菜单 / 工具栏 / 胶囊 / 提示条）与主面板同一套「材质透光度」：
-    //   --fx-scale：浮层模糊乘数。t=0.5 时恰为 1（各处保持自身原始 blur：菜单 42px、弹窗 36px、工具栏 30px…）；
-    //               t=0 时 1.35（更厚实：模糊更重），t=1 时 0.70（更通透：模糊更轻），与主面板方向一致；
-    //   以下各 alpha 同样以 t=0.5 为原值，t=0 时抬到接近 1（几乎不透），t=1 时压到约 0.5（明显透出背景）。
-    const fxScale = t <= 0.5 ? 1.35 - 0.7 * t : 1 - 0.6 * (t - 0.5);
-    root.style.setProperty('--fx-scale', fxScale.toFixed(3));
-    // 不透明度因子：t=0 为 1（最实），t=1 为 0.38（最透），0.5 处为 0.69
-    const opa = 1 - 0.62 * t;
-    // 以 0.5 处的原值为基准：新值 = 原值 * (opa / opa@0.5)，保证 t=0.5 时完全等于原值
-    const k = opa / (1 - 0.62 * 0.5);
-    const setA = (name: string, base: number) => root.style.setProperty(name, Math.min(1, base * k).toFixed(3));
-    setA('--menu-a', 0.93);
-    setA('--menu-a2', 0.9);
-    setA('--lmenu-a', 0.94);
-    setA('--lmenu-a2', 0.9);
-    setA('--pill-a', 0.5);
-    setA('--lpill-a', 0.58);
-    setA('--rail-a', 0.4);
-    setA('--lrail-a', 0.52);
-
-    // 取色浓度 d（0 最淡 → 1 最浓），0.5 = 默认观感（= 旧版「背景氛围 50%」：亮度 0.5）
-    //   --backdrop-brightness 直接等于 d（沿用旧语义）；饱和 / 光晕不透明度以 d=0.5 为 1.0 基准放大或收窄。
-    //   光晕不透明度上限取 1.25（底层 opacity 0.74 / 0.9 相乘后刚好到 1），避免滑块顶部一段没有可见变化。
-    const d = Math.min(1, Math.max(0, Number(settings.backdropIntensity) || 0));
-    const sat = 0.6 + 0.8 * d;
-    const tint = d <= 0.5 ? 0.4 + 1.2 * d : 1 + 0.5 * (d - 0.5);
-    root.style.setProperty('--backdrop-brightness', d.toFixed(3));
-    root.style.setProperty('--cover-sat', sat.toFixed(3));
-    root.style.setProperty('--cover-bright', sat.toFixed(3));
-    root.style.setProperty('--cover-tint', tint.toFixed(3));
-  }, [settings]);
-
-  // ---------- 封面取色：大背景颜色跟随当前播放歌曲封面 ----------
-  // 取色浓度同时决定浮层表面的着色强度，所以浓度变化时要按新浓度重算一次
-  const menuWash = Math.min(1, Math.max(0, (settings.backdropIntensity || 0) * 2));
-  const coverColorsRef = useRef<CoverColors | null>(null);
-  useEffect(() => {
-    const cover = player.currentSong?.coverUrl;
-    if (!cover) {
-      coverColorsRef.current = null;
-      applyCoverColors(null, menuWash, 600);
-      return;
-    }
-    let cancelled = false;
-    extractCoverColors(cover).then((colors) => {
-      if (cancelled) return;
-      coverColorsRef.current = colors;
-      // 换歌：色板用约 0.9s 正弦缓动过渡，像灯光慢慢换色而不是一帧跳变
-      applyCoverColors(colors, menuWash, 900);
-    });
-    return () => {
-      cancelled = true;
-    };
-    // menuWash 不入依赖：浓度变化由下面的 effect 单独重算，避免重复提取封面
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [player.currentSong?.coverUrl]);
-
-  // 取色浓度变化时，用已缓存的色板重算浮层表面，不重新取色
-  useEffect(() => {
-    applyCoverColors(coverColorsRef.current, menuWash);
-  }, [menuWash]);
-
-  // ---------- 外观主题：深色模式开关（默认跟随系统） ----------
-  // 首次应用直接生效；之后每次深浅互换都走「屏幕中心圆形向外扩展」的 View Transition
-  useEffect(() => {
-    const mode = settings.themeMode || 'system';
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => {
-      const resolved = mode === 'system' ? (mq.matches ? 'dark' : 'light') : mode;
-      document.documentElement.dataset.theme = resolved;
-      document.documentElement.style.colorScheme = resolved;
-    };
-    const run = () => {
-      const resolved = mode === 'system' ? (mq.matches ? 'dark' : 'light') : mode;
-      const prev = appliedTheme;
-      appliedTheme = resolved;
-      if (prev === null || prev === resolved) {
-        apply();
-        return;
-      }
-      withThemeTransition(apply);
-    };
-    run();
-    if (mode !== 'system') return;
-    mq.addEventListener('change', run);
-    return () => mq.removeEventListener('change', run);
-  }, [settings.themeMode]);
-
-  // ---------- 界面缩放（80%–125%）：主窗口 Chromium 缩放，高分屏可调大 / 调小 ----------
-  useEffect(() => {
-    const scale = Math.min(1.25, Math.max(0.8, Number(settings.uiScale) || 1));
-    window.electronAPI?.setUiScale?.(scale).catch(() => undefined);
-  }, [settings.uiScale]);
+  // ---------- theme / 封面取色 / 深浅主题 / 界面缩放 ----------
+  useAppTheme(settings, player.currentSong?.coverUrl);
 
   // v0.11 起去掉液态涟漪与随指针流动的玻璃高光（不再做玻璃材质，交互动效回归克制的扁平反馈）
 
@@ -3753,21 +3610,41 @@ export const App: React.FC = () => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === 'k') {
+        e.preventDefault();
+        setShowCommand((v) => !v);
+        return;
+      }
       if (typing) return;
-      if (e.code === 'Space') {
+      if (mod && key === 'arrowright') {
+        e.preventDefault();
+        player.next();
+      } else if (mod && key === 'arrowleft') {
+        e.preventDefault();
+        player.prev();
+      } else if (mod && key === 'l' && e.shiftKey) {
+        e.preventDefault();
+        setShowLyrics((v) => !v);
+      } else if (mod && key === 'l') {
+        e.preventDefault();
+        toggleFavoriteRef.current?.();
+      } else if (e.code === 'Space') {
         e.preventDefault();
         player.togglePlay();
       } else if (e.key === 'F11') {
         e.preventDefault();
         toggleFullscreen();
       } else if (e.key === 'Escape') {
-        if (showQueue) setShowQueue(false);
+        if (showCommand) setShowCommand(false);
+        else if (showQueue) setShowQueue(false);
         else if (fullscreen) toggleFullscreen();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [player, showQueue, fullscreen, toggleFullscreen]);
+  }, [player, showQueue, fullscreen, toggleFullscreen, showCommand]);
 
   // ---------- debug hook for automated screenshots ----------
   useEffect(() => {
@@ -4153,11 +4030,70 @@ export const App: React.FC = () => {
     applyPendingScroll();
   }, [colLoading, colSongs, loc.page, loc.collection, applyPendingScroll]);
 
+  // ---------- 命令面板（Ctrl/Cmd + K） ----------
+  const commandSongs = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Song[] = [];
+    for (const list of [player.queue, everyday, favorites, localMusicSongs, recent]) {
+      for (const s of list || []) {
+        if (s && s.id && !seen.has(s.id)) {
+          seen.add(s.id);
+          out.push(s);
+        }
+      }
+    }
+    return out;
+  }, [player.queue, everyday, favorites, localMusicSongs, recent]);
+
+  const commandActions = useMemo(() => {
+    const cur = player.currentSong;
+    const curLiked = Boolean(cur && favoritesSet.has(cur.id));
+    return [
+      { id: 'play-pause', group: '播放', label: player.isPlaying ? '暂停播放' : '继续播放', kbd: 'Space', run: () => player.togglePlay() },
+      { id: 'next', group: '播放', label: '下一首', kbd: 'Ctrl + →', run: () => player.next() },
+      { id: 'prev', group: '播放', label: '上一首', kbd: 'Ctrl + ←', run: () => player.prev() },
+      {
+        id: 'like',
+        group: '播放',
+        label: curLiked ? '取消喜欢当前歌曲' : '喜欢当前歌曲',
+        hint: cur ? `${cur.title} · ${cur.artist}` : undefined,
+        kbd: 'Ctrl + L',
+        run: () => toggleFavoriteRef.current?.(),
+      },
+      { id: 'lyrics', group: '界面', label: showLyrics ? '退出歌词页' : '打开歌词页', kbd: 'Ctrl + Shift + L', run: () => setShowLyrics((v) => !v) },
+      { id: 'queue', group: '界面', label: '打开播放队列', run: () => setShowQueue(true) },
+      { id: 'settings', group: '界面', label: '打开设置', run: () => setShowSettings(true) },
+      { id: 'clear-cache', group: '界面', label: '清空接口缓存', run: () => {
+        window.electronAPI
+          ?.kgClearCache?.()
+          .then((ok) => showToast(ok ? '已清空接口缓存' : '清空接口缓存失败'))
+          .catch(() => showToast('清空接口缓存失败'));
+      } },
+      { id: 'page-home', group: '跳转', label: '首页', run: () => navigate('home') },
+      { id: 'page-search', group: '跳转', label: '搜索', run: () => navigate('search') },
+      { id: 'page-favorites', group: '跳转', label: '我喜欢', run: () => navigate('favorites') },
+      { id: 'page-library', group: '跳转', label: '音乐库', run: () => navigate('library') },
+      { id: 'page-stats', group: '跳转', label: '听歌统计', run: () => navigate('stats') },
+      { id: 'page-together', group: '跳转', label: '一起听', run: () => navigate('together') },
+      { id: 'page-local', group: '跳转', label: '本地音乐', run: () => openLocalMusic() },
+      { id: 'page-downloads', group: '跳转', label: '下载中心', run: () => openDownloads() },
+    ];
+  }, [
+    player,
+    favoritesSet,
+    showLyrics,
+    navigate,
+    openLocalMusic,
+    openDownloads,
+    showToast,
+  ]);
+
   // ---------- render ----------
   const backdropCover = player.currentSong?.coverUrl;
   const activePlaylistId = collection?.kind === 'playlist' ? collection.id : null;
 
   return (
+    <Suspense fallback={null}>
     <div className="app-shell relative h-screen w-screen overflow-clip text-white">
       {/* Dynamic immersive backdrop */}
       <div className="backdrop-root">
@@ -4256,6 +4192,11 @@ export const App: React.FC = () => {
               }}
               className="main-scroll flex-1 min-h-0 overflow-y-auto lg-scroll px-5 xl:px-7 pb-4"
             >
+              <ErrorBoundary
+                scope="page"
+                resetKey={locScrollKey(loc)}
+                onReset={() => navigate('home')}
+              >
             {collection?.kind === 'albums' ? (
               <ArtistAlbumsPage
                 title={collection.title}
@@ -4370,6 +4311,7 @@ export const App: React.FC = () => {
                 }
                 onUploadCloud={collection.kind === 'cloud' ? () => void pickAndUploadCloudSongs() : undefined}
                 onOpenPosterWall={() => openPoster(sortedColSongs, collection.title)}
+                onDownloadAll={() => void handleDownloadSongs(sortedColSongs)}
               />
             ) : activePage === 'home' ? (
               <HomePage
@@ -4556,6 +4498,7 @@ export const App: React.FC = () => {
                 onOpenArtist={openFollowedArtist}
               />
             )}
+              </ErrorBoundary>
             </div>
             </DockTitleContext.Provider>
             {showScrollTop && (Boolean(collection) || activePage === 'favorites') && (
@@ -4757,6 +4700,11 @@ export const App: React.FC = () => {
         onShare={() => songMenu && menuShare(songMenu.song)}
         onCopyInfo={() => songMenu && menuCopyInfo(songMenu.song)}
         onShowInfo={() => songMenu && setInfoSong(songMenu.song)}
+        onDownload={
+          songMenu && !songMenu.song.localFile && !String(songMenu.song.id).startsWith('local-')
+            ? () => void handleDownloadSongs([songMenu.song])
+            : undefined
+        }
       />
       <SongInfoModal
         open={Boolean(infoSong)}
@@ -4891,6 +4839,16 @@ export const App: React.FC = () => {
         onClose={() => setTextMenu(null)}
       />
 
+      <Suspense fallback={null}>
+        <CommandPalette
+          open={showCommand}
+          onClose={() => setShowCommand(false)}
+          actions={commandActions}
+          songs={commandSongs}
+          onPickSong={(song) => player.playSong(song, commandSongs)}
+        />
+      </Suspense>
+
       <SettingsModal
         open={showSettings}
         onClose={() => setShowSettings(false)}
@@ -4934,6 +4892,7 @@ export const App: React.FC = () => {
       <div ref={setOverlayHost} className="app-overlay" />
 
     </div>
+    </Suspense>
   );
 };
 

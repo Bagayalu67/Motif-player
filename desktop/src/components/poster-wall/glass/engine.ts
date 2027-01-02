@@ -2888,7 +2888,7 @@ function createEngine(): GlassEngine | null {
     }
     return drawn
   }
-  const use = (it: Drawing) => {
+  const activate = (it: Drawing) => {
     if (drawing === it) return
     drawing = it
     gl.useProgram(it.program)
@@ -2953,7 +2953,7 @@ function createEngine(): GlassEngine | null {
   const warm = (p: Program) => {
     const it = take(p)
     if (!it) return
-    use(it)
+    activate(it)
     for (const unit of [gl.TEXTURE2, gl.TEXTURE1, gl.TEXTURE0]) {
       gl.activeTexture(unit)
       gl.bindTexture(gl.TEXTURE_2D, blank.front)
@@ -4519,7 +4519,7 @@ function createEngine(): GlassEngine | null {
     const into = pick(needOf(m, count > 0, passes))
     // Not one program can be made: as without WebGL2, for good. (Unless the context has just been lost, and nobody has been told yet.)
     if (!into) return giveUp(gl.isContextLost() ? undefined : null)
-    use(into)
+    activate(into)
     send(into)
     // Its frost, where it has kept it (KEEP), or has begun to. What was kept of another frost is of no use now.
     const past = keeps.get(v)

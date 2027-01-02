@@ -1,6 +1,13 @@
-import React, { useRef, useState } from 'react';
-import { RotateCcw, SlidersHorizontal } from 'lucide-react';
-import { EQ_FREQUENCIES, EQ_PRESETS, EqualizerState } from '../../services/storage';
+import React, { useEffect, useRef, useState } from 'react';
+import { Plus, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react';
+import {
+  CustomEqPreset,
+  EQ_FREQUENCIES,
+  EQ_PRESETS,
+  EqualizerState,
+  getCustomEqPresets,
+  setCustomEqPresets,
+} from '../../services/storage';
 import { ModalShell } from './ModalShell';
 
 interface EqualizerModalProps {
@@ -90,6 +97,44 @@ const VSlider: React.FC<{
 };
 
 export const EqualizerModal: React.FC<EqualizerModalProps> = ({ open, onClose, equalizer, onChange }) => {
+  const [customPresets, setCustomPresets] = useState<CustomEqPreset[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [savingName, setSavingName] = useState('');
+
+  useEffect(() => {
+    if (open) setCustomPresets(getCustomEqPresets());
+    else {
+      setSaving(false);
+      setSavingName('');
+    }
+  }, [open]);
+
+  const applyCustom = (p: CustomEqPreset) => {
+    onChange({ enabled: true, preset: p.id, gains: [...p.gains] });
+  };
+
+  const saveCurrentAsPreset = () => {
+    const label = savingName.trim().slice(0, 16) || `自定义 ${customPresets.length + 1}`;
+    const preset: CustomEqPreset = {
+      id: `u${Date.now().toString(36)}`,
+      label,
+      gains: equalizer.gains.map((g) => Math.round(Math.max(-12, Math.min(12, g || 0)))),
+    };
+    const next = [...customPresets, preset].slice(-20);
+    setCustomPresets(next);
+    setCustomEqPresets(next);
+    onChange({ enabled: true, preset: preset.id, gains: [...preset.gains] });
+    setSaving(false);
+    setSavingName('');
+  };
+
+  const deleteCustom = (id: string) => {
+    const next = customPresets.filter((p) => p.id !== id);
+    setCustomPresets(next);
+    setCustomEqPresets(next);
+    if (equalizer.preset === id) onChange({ ...equalizer, preset: 'custom' });
+  };
+
   const toggle = () => {
     if (!equalizer.enabled) {
       const flat = equalizer.gains.every((g) => Math.abs(g) < 0.01);
@@ -166,6 +211,80 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({ open, onClose, e
             );
           })}
         </div>
+      </div>
+
+      {/* Custom presets */}
+      <div className="mt-4">
+        <div className="flex items-center justify-between mb-2.5">
+          <div className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-white/38">我的预设</div>
+          <button
+            type="button"
+            onClick={() => setSaving((v) => !v)}
+            className="chip h-7 px-2.5 text-[11.5px] hover:!bg-white/20"
+            title="把当前均衡器调节保存为预设"
+          >
+            <Plus className="w-3 h-3" />
+            保存当前
+          </button>
+        </div>
+        {saving ? (
+          <div className="mb-2 flex items-center gap-2">
+            <input
+              autoFocus
+              value={savingName}
+              onChange={(e) => setSavingName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') saveCurrentAsPreset();
+                if (e.key === 'Escape') setSaving(false);
+              }}
+              maxLength={16}
+              placeholder={`自定义 ${customPresets.length + 1}（回车保存）`}
+              className="flex-1 h-9 rounded-[12px] bg-white/[0.07] border border-white/12 px-3 text-[12.5px] text-white placeholder:text-white/30 outline-none focus:border-white/30"
+            />
+            <button
+              type="button"
+              onClick={saveCurrentAsPreset}
+              className="chip h-9 px-3 text-[12px] justify-center hover:!bg-white/20"
+            >
+              保存
+            </button>
+          </div>
+        ) : null}
+        {customPresets.length ? (
+          <div className="flex flex-wrap gap-2">
+            {customPresets.map((p) => {
+              const active = equalizer.preset === p.id;
+              return (
+                <div
+                  key={p.id}
+                  className={`group flex items-center gap-1 h-9 pl-3 pr-1.5 rounded-[13px] border transition-all ${
+                    active
+                      ? 'bg-white text-[#0a0a0c] border-white shadow-[0_8px_20px_rgba(0,0,0,0.3)]'
+                      : 'bg-white/[0.06] text-white/75 border-white/10 hover:bg-white/[0.12] hover:text-white'
+                  }`}
+                >
+                  <button type="button" onClick={() => applyCustom(p)} className="text-[12.5px] font-semibold">
+                    {p.label}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteCustom(p.id)}
+                    title="删除这个预设"
+                    className={`w-5 h-5 flex items-center justify-center rounded-full transition-colors ${
+                      active ? 'hover:bg-black/10 text-black/50' : 'hover:bg-white/15 text-white/40 hover:text-white'
+                    }`}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-[11.5px] text-white/30">
+            调好各频段后点「保存当前」，以后可以一键切回这套曲线。
+          </div>
+        )}
       </div>
 
       {/* Bands */}

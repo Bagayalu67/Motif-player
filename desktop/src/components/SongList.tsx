@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Heart, Play } from 'lucide-react';
 import { Song } from '../types';
 import { AlbumArt } from './AlbumArt';
@@ -12,6 +12,23 @@ export function getRegisteredSong(id: string): Song | undefined {
 /** 任意渲染歌曲的地方（播放条 / 歌词页 / 队列）登记一下，右键点击 [data-song-id] 时即可取回完整对象 */
 export function registerSong(song: Song) {
   songRegistry.set(song.id, song);
+}
+
+/** 超过这个数量就启用窗口化渲染：只挂载视口附近的几十行，千首歌单也不卡 */
+const VIRTUAL_THRESHOLD = 120;
+/** 视口上下额外多渲染的行数，避免快速滚动时露白 */
+const OVERSCAN = 8;
+
+function findScrollParent(el: HTMLElement | null): HTMLElement | null {
+  let p = el?.parentElement || null;
+  while (p) {
+    const overflowY = getComputedStyle(p).overflowY;
+    if (/(auto|scroll|overlay)/.test(overflowY) && p.scrollHeight > p.clientHeight + 4) return p;
+    // 即使当前内容未溢出，也以第一个可滚动祖先为准
+    if (/(auto|scroll|overlay)/.test(overflowY)) return p;
+    p = p.parentElement;
+  }
+  return null;
 }
 
 interface SongListProps {
@@ -47,6 +64,64 @@ export const SongList: React.FC<SongListProps> = ({
   loadingMore,
   emptyText = '这里还没有歌曲',
 }) => {
+  const rowH = showCover ? 54 : 50;
+  const virtual = songs.length > VIRTUAL_THRESHOLD;
+  const anchorRef = useRef<HTMLDivElement | null>(null);
+  const [range, setRange] = useState<{ start: number; end: number }>({ start: 0, end: Math.min(VIRTUAL_THRESHOLD, songs.length) });
+
+  const computeRange = useCallback(() => {
+    const el = anchorRef.current;
+    if (!el) return;
+    const sp = findScrollParent(el);
+    if (!sp) return;
+    const elRect = el.getBoundingClientRect();
+    const spRect = sp.getBoundingClientRect();
+    const rawStart = Math.floor((spRect.top - elRect.top) / rowH) - OVERSCAN;
+    const rawEnd = Math.ceil((spRect.bottom - elRect.top) / rowH) + OVERSCAN;
+    const start = Math.min(Math.max(0, rawStart), Math.max(0, songs.length - 1));
+    const end = Math.min(songs.length, Math.max(start + 1, rawEnd));
+    setRange((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+  }, [rowH, songs.length]);
+
+  useLayoutEffect(() => {
+    if (!virtual) {
+      setRange((prev) => (prev.start === 0 && prev.end === songs.length ? prev : { start: 0, end: songs.length }));
+      return;
+    }
+    // 先在布局阶段算一次，命中返回/滚动恢复后的位置，避免闪一下列表顶部
+    computeRange();
+  }, [virtual, songs.length, computeRange]);
+
+  useLayoutEffect(() => {
+    if (!virtual) return;
+    const el = anchorRef.current;
+    if (!el) return;
+    const sp = findScrollParent(el);
+    let raf = 0;
+    const schedule = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        computeRange();
+      });
+    };
+    if (sp) {
+      sp.addEventListener('scroll', schedule, { passive: true });
+    }
+    window.addEventListener('resize', schedule);
+    let ro: ResizeObserver | undefined;
+    if (sp && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(schedule);
+      ro.observe(sp);
+    }
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      if (sp) sp.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      ro?.disconnect();
+    };
+  }, [virtual, computeRange]);
+
   if (!songs.length) {
     return <div className="py-16 text-center text-[14px] text-white/40">{emptyText}</div>;
   }
@@ -64,6 +139,10 @@ export const SongList: React.FC<SongListProps> = ({
     .filter(Boolean)
     .join(' ');
 
+  const vStart = virtual ? range.start : 0;
+  const vEnd = virtual ? Math.min(songs.length, Math.max(range.end, vStart + 1)) : songs.length;
+  const visible = songs.slice(vStart, vEnd);
+
   return (
     <div className="flex flex-col">
       {showHeader && (
@@ -80,8 +159,10 @@ export const SongList: React.FC<SongListProps> = ({
         </div>
       )}
 
-      <div className="flex flex-col">
-        {songs.map((song, i) => {
+      <div ref={anchorRef} className="flex flex-col" data-virtual={virtual ? 'on' : 'off'}>
+        {virtual && vStart > 0 && <div aria-hidden style={{ height: vStart * rowH }} />}
+        {visible.map((song, vi) => {
+          const i = vStart + vi;
           const current = song.id === currentSongId;
           registerSong(song);
           const fav = favorites.has(song.id);
@@ -197,6 +278,7 @@ export const SongList: React.FC<SongListProps> = ({
             </div>
           );
         })}
+        {virtual && vEnd < songs.length && <div aria-hidden style={{ height: (songs.length - vEnd) * rowH }} />}
       </div>
 
       {onLoadMore && hasMore && (

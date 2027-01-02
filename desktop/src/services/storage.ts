@@ -43,6 +43,10 @@ export interface AppSettings {
   uiScale: number;
   /** 播放酷狗在线歌曲时，把听歌统计与听歌时长同步到酷狗云端（需已登录） */
   cloudListenSync: boolean;
+  /** 响度均衡（ReplayGain）：读取本地文件的 R128/ReplayGain 标签并自动补偿音量，避免不同歌曲忽大忽小 */
+  replayGain: boolean;
+  /** 本地音乐文件夹自动监听：文件夹内新增/删除/修改音频文件时自动刷新曲库 */
+  localAutoWatch: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -68,6 +72,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   crossfadeDuration: 6,
   uiScale: 1,
   cloudListenSync: true,
+  replayGain: false,
+  localAutoWatch: true,
 };
 
 function read<T>(key: string, fallback: T): T {
@@ -676,4 +682,116 @@ export function setListeningStats(stats: ListeningStats) {
     stats = { ...stats, days: nextDays };
   }
   write('listeningStats', stats);
+}
+
+// ---------------- 自定义均衡器预设 ----------------
+
+export interface CustomEqPreset {
+  id: string;
+  label: string;
+  gains: number[];
+}
+
+const MAX_CUSTOM_EQ_PRESETS = 20;
+
+export function getCustomEqPresets(): CustomEqPreset[] {
+  const raw = read<unknown>('eqCustomPresets', []);
+  if (!Array.isArray(raw)) return [];
+  const out: CustomEqPreset[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const p = item as Partial<CustomEqPreset>;
+    if (typeof p.id !== 'string' || typeof p.label !== 'string') continue;
+    if (!Array.isArray(p.gains) || p.gains.length !== 5) continue;
+    out.push({
+      id: p.id,
+      label: p.label.slice(0, 16) || '自定义',
+      gains: p.gains.map((g) => Math.max(-12, Math.min(12, Number(g) || 0))),
+    });
+    if (out.length >= MAX_CUSTOM_EQ_PRESETS) break;
+  }
+  return out;
+}
+
+export function setCustomEqPresets(list: CustomEqPreset[]) {
+  const clean = list.slice(0, MAX_CUSTOM_EQ_PRESETS).map((p) => ({
+    id: String(p.id),
+    label: String(p.label || '自定义').slice(0, 16),
+    gains: p.gains.slice(0, 5).map((g) => Math.max(-12, Math.min(12, Number(g) || 0))),
+  }));
+  write('eqCustomPresets', clean);
+}
+
+// ---------------- 数据备份：歌单 / 收藏 / 设置一键导出与导入 ----------------
+
+export interface BackupPayload {
+  app: 'Motify';
+  version: 1;
+  exportedAt: string;
+  data: Record<string, unknown>;
+}
+
+/** 不进入备份的键：登录 Cookie 属于敏感凭据，不随备份文件导出 */
+const BACKUP_EXCLUDED = new Set(['cookie', 'lastQueue', 'lastSong']);
+
+export function exportAllData(): BackupPayload {
+  const data: Record<string, unknown> = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const full = localStorage.key(i);
+    if (!full || !full.startsWith(PREFIX)) continue;
+    const key = full.slice(PREFIX.length);
+    if (BACKUP_EXCLUDED.has(key)) continue;
+    try {
+      const raw = localStorage.getItem(full);
+      if (raw === null) continue;
+      data[key] = JSON.parse(raw);
+    } catch (e) {
+      /* 跳过损坏的条目 */
+    }
+  }
+  return { app: 'Motify', version: 1, exportedAt: new Date().toISOString(), data };
+}
+
+export function importAllData(input: unknown): { ok: boolean; imported: number; error?: string } {
+  if (!input || typeof input !== 'object') return { ok: false, imported: 0, error: '备份文件格式不正确' };
+  const payload = input as Partial<BackupPayload>;
+  if (payload.app !== 'Motify' || !payload.data || typeof payload.data !== 'object' || Array.isArray(payload.data)) {
+    return { ok: false, imported: 0, error: '这不是 Motify 的备份文件' };
+  }
+  if (Number(payload.version) > 1) return { ok: false, imported: 0, error: '备份文件来自更新的版本，请先升级应用' };
+  let imported = 0;
+  for (const [key, value] of Object.entries(payload.data)) {
+    if (!key || BACKUP_EXCLUDED.has(key) || key.length > 64) continue;
+    try {
+      if (value === undefined) continue;
+      localStorage.setItem(PREFIX + key, JSON.stringify(value));
+      imported += 1;
+    } catch (e) {
+      /* 忽略单条写入失败（如配额不足） */
+    }
+  }
+  return { ok: true, imported };
+}
+
+// ---------------- 响度均衡（ReplayGain）测量缓存 ----------------
+
+const trackGainKey = (key: string) => `sonify.v2.trackGain.${key}`;
+
+export function getTrackGain(key: string): number | null {
+  try {
+    const raw = localStorage.getItem(trackGainKey(key));
+    if (raw === null) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function setTrackGain(key: string, db: number) {
+  try {
+    localStorage.setItem(trackGainKey(key), String(Math.max(-24, Math.min(24, db))));
+  } catch (e) {
+    /* ignore */
+  }
 }

@@ -71,7 +71,7 @@ function clamp01(v: number): number {
 }
 
 /** 写入某一路的淡化系数：有 GainNode 走增益节点，否则直接写 element.volume（乘上主音量） */
-export function applyVolume(target: FadeTarget | null | undefined, value: number, scale = 1): void {
+function applyVolume(target: FadeTarget | null | undefined, value: number, scale = 1): void {
   if (!target) return;
   const v = clamp01(value);
   if (target.gain) {
@@ -93,7 +93,7 @@ export function applyVolume(target: FadeTarget | null | undefined, value: number
 }
 
 /** 读取某一路当前的淡化系数（0..1，不含主音量） */
-export function currentVolume(target: FadeTarget | null | undefined, scale = 1): number {
+function currentVolume(target: FadeTarget | null | undefined, scale = 1): number {
   if (!target) return 0;
   if (target.gain) {
     try {
@@ -105,11 +105,6 @@ export function currentVolume(target: FadeTarget | null | undefined, scale = 1):
   const s = clamp01(scale);
   if (s <= 0.0001) return 0;
   return clamp01(target.el.volume / s);
-}
-
-/** 把某一路直接设成指定淡化系数（无动画），用于 deck 初始化 */
-export function setVolumeImmediate(target: FadeTarget | null | undefined, value: number, scale = 1): void {
-  applyVolume(target, value, scale);
 }
 
 /**
@@ -187,66 +182,3 @@ export function startCrossfade(opts: CrossfadeOptions): Promise<boolean> {
   });
 }
 
-/**
- * 单边淡出：用于「暂停」这类只需要把当前声音收掉的场景。
- * 被中断时 resolve(false)。
- */
-export function fadeOut(target: FadeTarget, durationMs = 200, scale = 1): Promise<boolean> {
-  cancelCrossfade();
-  const start = currentVolume(target, scale);
-  const dur = Math.max(60, durationMs);
-  const t0 = performance.now();
-
-  return new Promise<boolean>((resolve) => {
-    const me: FadeJob = {
-      raf: 0,
-      cancelled: false,
-      restoreOnCancel: { target, value: start, scale },
-      resolve,
-    };
-    job = me;
-    const step = () => {
-      if (me.cancelled || job !== me) return;
-      const p = Math.min(1, (performance.now() - t0) / dur);
-      applyVolume(target, start * (1 - p), scale);
-      if (p >= 1) {
-        job = null;
-        applyVolume(target, 0, scale);
-        resolve(true);
-        return;
-      }
-      me.raf = requestAnimationFrame(step);
-    };
-    me.raf = requestAnimationFrame(step);
-  });
-}
-
-/** 单边淡入：把某一路从当前值拉到满 */
-export function fadeIn(target: FadeTarget, durationMs = 200, scale = 1): Promise<boolean> {
-  cancelCrossfade();
-  const start = currentVolume(target, scale);
-  const dur = Math.max(60, durationMs);
-  const t0 = performance.now();
-
-  return new Promise<boolean>((resolve) => {
-    const me: FadeJob = {
-      raf: 0,
-      cancelled: false,
-      resolve,
-    };
-    job = me;
-    const step = () => {
-      if (me.cancelled || job !== me) return;
-      const p = Math.min(1, (performance.now() - t0) / dur);
-      applyVolume(target, start + (1 - start) * equalPower(p).in, scale);
-      if (p >= 1) {
-        job = null;
-        applyVolume(target, 1, scale);
-        resolve(true);
-        return;
-      }
-      me.raf = requestAnimationFrame(step);
-    };
-    me.raf = requestAnimationFrame(step);
-  });
-}

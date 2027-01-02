@@ -48,6 +48,20 @@ const directSrc = (url: string) => isLocalTestUrl(url) || isLocalMediaSrc(url);
 const mediaUrlFor = (url: string) => (directSrc(url) ? url : proxyAudioUrl(url));
 const vocalKeyOf = (song: Song, q: AudioQuality) => `${song.id}|${q}|${Math.round(song.duration || 0)}`;
 
+/** CUE 分轨曲目在整轨音频里的起止区间（普通歌曲返回 null） */
+const cueRangeOfSong = (song: Song | undefined | null): { start: number; end: number } | null => {
+  if (!song || typeof song.cueStart !== 'number' || !Number.isFinite(song.cueStart) || song.cueStart < 0) return null;
+  const end = typeof song.cueEnd === 'number' && Number.isFinite(song.cueEnd) && song.cueEnd > song.cueStart ? song.cueEnd : Infinity;
+  return { start: song.cueStart, end };
+};
+
+/** 把 ReplayGain 的 dB 值换算成线性增益（限制在 -18dB ~ +6dB，避免过度放大） */
+const replayGainLinear = (db: number | undefined) => {
+  const v = Number(db || 0);
+  if (!Number.isFinite(v) || !v) return 1;
+  return Math.pow(10, Math.max(-18, Math.min(6, v)) / 20);
+};
+
 interface UsePlayerOptions {
   quality: AudioQuality;
   initialSong?: Song;
@@ -59,6 +73,8 @@ interface UsePlayerOptions {
   crossfade?: CrossfadeConfig;
   /** 一起听听众模式：返回 true 时禁用本地自动续播 / 自动淡化，由房主同步驱动切歌 */
   isFollowing?: () => boolean;
+  /** 响度均衡：读取歌曲的 ReplayGain / R128 标签，自动补偿音量 */
+  replayGain?: boolean;
 }
 
 /** 播放模式：列表循环 / 随机播放 / 单曲循环 / 顺序播放（不循环） */
@@ -431,7 +447,7 @@ function toneIsActive(t: ToneSettings) {
 }
 
 
-export function usePlayer({ quality, initialSong, onNeedLogin, onError, onNotice, onQualityResolved, crossfade, isFollowing }: UsePlayerOptions) {
+export function usePlayer({ quality, initialSong, onNeedLogin, onError, onNotice, onQualityResolved, crossfade, isFollowing, replayGain }: UsePlayerOptions) {
   const isFollowingRef = useRef(isFollowing);
   isFollowingRef.current = isFollowing;
   const [queue, setQueue] = useState<Song[]>(() => {
@@ -471,6 +487,19 @@ export function usePlayer({ quality, initialSong, onNeedLogin, onError, onNotice
   const deckGainsRef = useRef<WeakMap<HTMLAudioElement, GainNode>>(new WeakMap());
   /** 每个 deck 的 MediaElementAudioSourceNode（保持引用，避免被回收） */
   const deckSourcesRef = useRef<WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>>(new WeakMap());
+  /** 每个 deck 的响度均衡增益节点（在 deck gain 与 mediaGain 之间） */
+  const replayGainNodesRef = useRef<WeakMap<HTMLAudioElement, GainNode>>(new WeakMap());
+  const replayGainEnabledRef = useRef(Boolean(replayGain));
+  replayGainEnabledRef.current = Boolean(replayGain);
+  /** 每个 deck 的 CUE 分轨区间（整轨镜像里的起止位置） */
+  const cueRangeRef = useRef<WeakMap<HTMLAudioElement, { start: number; end: number }>>(new WeakMap());
+  /** 当前曲目的响度补偿（dB），没有标签时为 null（不补偿） */
+  const replayGainDbRef = useRef<number | null>(null);
+  const currentReplayGainLinear = useCallback(() => {
+    if (!replayGainEnabledRef.current) return 1;
+    const db = replayGainDbRef.current;
+    return db == null ? 1 : replayGainLinear(db);
+  }, []);
   /** 正在进行淡入淡出切歌（从触发到斜坡结束） */
   const fadeActiveRef = useRef(false);
   const crossfadeCfgRef = useRef<CrossfadeConfig>(crossfade || DEFAULT_CROSSFADE);
@@ -550,11 +579,35 @@ export function usePlayer({ quality, initialSong, onNeedLogin, onError, onNotice
     el.playbackRate = rateRef.current;
     el.addEventListener('timeupdate', () => {
       if (!isActiveDeck(el)) return;
-      setCurrentTime(el.currentTime || 0);
+      const cue = cueRangeRef.current.get(el);
+      const abs = el.currentTime || 0;
+      if (cue) {
+        if (cue.end !== Infinity && abs >= cue.end - 0.05) {
+          // 到达这一轨的结束点：暂停并走正常的播完收尾逻辑（下一首 / 单曲循环 / 停止）
+          try {
+            el.pause();
+          } catch (e) {
+            /* ignore */
+          }
+          onEndedRef.current(el);
+          return;
+        }
+        setCurrentTime(Math.max(0, abs - cue.start));
+        return;
+      }
+      setCurrentTime(abs);
       maybeAutoCrossfadeRef.current(el);
     });
     el.addEventListener('durationchange', () => {
       if (!isActiveDeck(el)) return;
+      const cue = cueRangeRef.current.get(el);
+      if (cue) {
+        if (Number.isFinite(el.duration) && el.duration > 0) {
+          const end = cue.end === Infinity ? el.duration : Math.min(cue.end, el.duration || cue.end);
+          setDuration(Math.max(0, end - cue.start));
+        }
+        return;
+      }
       if (Number.isFinite(el.duration) && el.duration > 0) setDuration(el.duration);
     });
     el.addEventListener('playing', () => {
@@ -742,14 +795,49 @@ export function usePlayer({ quality, initialSong, onNeedLogin, onError, onNotice
       const source = ctx.createMediaElementSource(el);
       const g = ctx.createGain();
       g.gain.value = 1;
+      const rg = ctx.createGain();
+      rg.gain.value = currentReplayGainLinear();
       source.connect(g);
-      g.connect(mediaGain);
+      g.connect(rg);
+      rg.connect(mediaGain);
       deckGainsRef.current.set(el, g);
       deckSourcesRef.current.set(el, source);
+      replayGainNodesRef.current.set(el, rg);
     } catch (e) {
       /* ignore */
     }
-  }, []);
+  }, [currentReplayGainLinear]);
+
+  /** 把当前曲目的响度补偿写入所有已接入音频图的 deck */
+  const applyReplayGain = useCallback((db: number | null | undefined) => {
+    replayGainDbRef.current = typeof db === 'number' && Number.isFinite(db) && db !== 0 ? db : null;
+    const target = currentReplayGainLinear();
+    for (const el of [audioRef.current, spareAudioRef.current]) {
+      if (!el) continue;
+      const node = replayGainNodesRef.current.get(el);
+      if (!node) continue;
+      try {
+        node.gain.setValueAtTime(target, node.context.currentTime);
+      } catch (e) {
+        /* ignore */
+      }
+    }
+  }, [currentReplayGainLinear]);
+
+  // 切换「响度均衡」开关：立即把已建立音频图的 deck 增益更新到新值
+  useEffect(() => {
+    const target = currentReplayGainLinear();
+    for (const el of [audioRef.current, spareAudioRef.current]) {
+      if (!el) continue;
+      const node = replayGainNodesRef.current.get(el);
+      if (!node) continue;
+      try {
+        node.gain.setValueAtTime(target, node.context.currentTime);
+      } catch (e) {
+        /* ignore */
+      }
+    }
+  }, [replayGain, currentReplayGainLinear]);
 
   // 活跃 deck：惰性创建，audioRef.current 始终指向它
   const getAudio = useCallback(() => {
@@ -905,6 +993,10 @@ export function usePlayer({ quality, initialSong, onNeedLogin, onError, onNotice
       audioRetryRef.current = false;
       decodeFallbackRef.current = { songId: '', tryIdx: 0 };
       pendingPlayRef.current = true;
+      const cueRange = cueRangeOfSong(song);
+      if (cueRange) cueRangeRef.current.set(audio, cueRange);
+      else cueRangeRef.current.delete(audio);
+      applyReplayGain(typeof song.replayGainDb === 'number' ? song.replayGainDb : null);
       resetVocalForPlaybackRef.current(song);
       setIsLoading(true);
       setCurrentTime(resumeTime);
@@ -946,16 +1038,20 @@ export function usePlayer({ quality, initialSong, onNeedLogin, onError, onNotice
           audio.src = url;
         }
         audio.load();
-        if (resumeTime > 0.2) {
+        if (cueRange || resumeTime > 0.2) {
+          const base = cueRange ? cueRange.start : 0;
+          const target = cueRange && resumeTime <= 0.2 ? cueRange.start : base + resumeTime;
           const applySeek = () => {
             try {
-              audio.currentTime = resumeTime;
+              const upper = cueRange && cueRange.end !== Infinity ? cueRange.end - 0.05 : Infinity;
+              audio.currentTime = Math.max(0, Math.min(target, upper));
             } catch (e) {
               /* ignore */
             }
             audio.removeEventListener('loadedmetadata', applySeek);
           };
-          audio.addEventListener('loadedmetadata', applySeek);
+          if (audio.readyState >= 1) applySeek();
+          else audio.addEventListener('loadedmetadata', applySeek);
         }
         let playFailed = false;
         try {
@@ -1158,6 +1254,7 @@ export function usePlayer({ quality, initialSong, onNeedLogin, onError, onNotice
   const maybeAutoCrossfade = useCallback(
     (el: HTMLAudioElement) => {
       if (audioRef.current !== el) return;
+      if (cueRangeRef.current.has(el)) return;
       if (fadeActiveRef.current) return;
       const cfg = crossfadeCfgRef.current;
       if (!cfg.enabled) return;
@@ -1199,7 +1296,8 @@ export function usePlayer({ quality, initialSong, onNeedLogin, onError, onNotice
     }
     const mode = playModeRef.current;
     if (mode === 'one') {
-      el.currentTime = 0;
+      const cue = cueRangeRef.current.get(el);
+      el.currentTime = cue ? cue.start : 0;
       el.play().catch(() => undefined);
       return;
     }
@@ -1265,7 +1363,9 @@ export function usePlayer({ quality, initialSong, onNeedLogin, onError, onNotice
       if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => undefined);
       if (audio && audio.src) {
         try {
-          audio.currentTime = t;
+          const cue = cueRangeRef.current.get(audio);
+          const abs = cue ? Math.min(cue.end !== Infinity ? cue.end - 0.05 : Infinity, cue.start + t) : t;
+          audio.currentTime = Math.max(0, abs);
         } catch (e) {
           /* ignore */
         }

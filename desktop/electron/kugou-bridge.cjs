@@ -33,6 +33,7 @@ function parseCookieArray(list) {
 }
 
 function createBridge({ serverRoot, userDataDir }) {
+  const bridgeStartedAt = Date.now();
   const utilDir = path.join(serverRoot, 'util');
   const moduleDir = path.join(serverRoot, 'module');
   const axios = require(path.join(serverRoot, 'node_modules', 'axios'));
@@ -126,33 +127,207 @@ function createBridge({ serverRoot, userDataDir }) {
     }
   }
 
+  // ---------------- 上游请求治理：超时 / 重试退避 / 同参数合并 / 读写缓存 ----------------
+  const CALL_TIMEOUT_MS = 15000;
+  const RETRY_DELAYS = [300, 800];
+  // 只缓存与账号无关的只读接口，并给每条路由不同的 TTL（毫秒）与持久化策略
+  const ROUTE_CACHE = new Map([
+    ['/search/hot', { ttl: 10 * 60 * 1000, persist: true }],
+    ['/search', { ttl: 10 * 60 * 1000, persist: false }],
+    ['/search/suggest', { ttl: 30 * 60 * 1000, persist: false }],
+    ['/top/playlist', { ttl: 15 * 60 * 1000, persist: true }],
+    ['/rank/list', { ttl: 10 * 60 * 1000, persist: true }],
+    ['/rank/audio', { ttl: 15 * 60 * 1000, persist: false }],
+    ['/playlist/track/all', { ttl: 30 * 60 * 1000, persist: false }],
+    ['/playlist/track/all/new', { ttl: 30 * 60 * 1000, persist: false }],
+    ['/playlist/detail', { ttl: 30 * 60 * 1000, persist: false }],
+    ['/album/detail', { ttl: 60 * 60 * 1000, persist: false }],
+    ['/album/songs', { ttl: 30 * 60 * 1000, persist: false }],
+    ['/artist/detail', { ttl: 60 * 60 * 1000, persist: false }],
+    ['/artist/audios', { ttl: 30 * 60 * 1000, persist: false }],
+    ['/artist/albums', { ttl: 30 * 60 * 1000, persist: false }],
+    ['/lyric', { ttl: 24 * 60 * 60 * 1000, persist: true }],
+  ]);
+  const READ_ONLY_ROUTES = new Set([
+    ...ROUTE_CACHE.keys(),
+    '/song/url',
+    '/song/climax',
+    '/comment/count',
+    '/comment/music',
+    '/comment/floor',
+    '/user/playlist',
+    '/playlist/detail',
+    '/video/url',
+    '/user/cloud/url',
+  ]);
+  const STALE_FACTOR = 4; // 过期后仍可兜底返回的时长 = ttl * 4
+  const apiCacheFile = path.join(userDataDir, 'api-cache.json');
+  const memCache = new Map(); // key -> { ts, status, body, persist }
+  const inflight = new Map(); // key -> Promise<res>
+  const stats = new Map(); // route -> { calls, failures, cacheHits, staleHits, totalMs, maxMs, lastError, lastAt }
+  let persistTimer = null;
+  let cacheLoaded = false;
+
+  function statsFor(route) {
+    let s = stats.get(route);
+    if (!s) {
+      s = { calls: 0, failures: 0, cacheHits: 0, staleHits: 0, totalMs: 0, maxMs: 0, lastError: '', lastAt: 0 };
+      stats.set(route, s);
+    }
+    return s;
+  }
+
+  function stableStringify(value) {
+    if (value === null || typeof value !== 'object') return JSON.stringify(value);
+    if (Array.isArray(value)) return '[' + value.map(stableStringify).join(',') + ']';
+    const keys = Object.keys(value).sort();
+    return '{' + keys.map((k) => JSON.stringify(k) + ':' + stableStringify(value[k])).join(',') + '}';
+  }
+
+  function loadApiCache() {
+    if (cacheLoaded) return;
+    cacheLoaded = true;
+    try {
+      if (!fs.existsSync(apiCacheFile)) return;
+      const disk = JSON.parse(fs.readFileSync(apiCacheFile, 'utf8'));
+      const entries = disk && typeof disk === 'object' && disk.entries ? disk.entries : disk;
+      for (const [key, entry] of Object.entries(entries || {})) {
+        if (entry && typeof entry.ts === 'number' && entry.body !== undefined) {
+          memCache.set(key, { ts: entry.ts, status: entry.status || 200, body: entry.body, persist: true });
+        }
+      }
+    } catch (e) {
+      /* corrupted cache file: start fresh */
+    }
+  }
+
+  function saveApiCacheSoon() {
+    if (persistTimer) return;
+    persistTimer = setTimeout(() => {
+      persistTimer = null;
+      saveApiCacheNow();
+    }, 400);
+    if (persistTimer.unref) persistTimer.unref();
+  }
+
+  function saveApiCacheNow() {
+    try {
+      const entries = {};
+      const items = [...memCache.entries()].filter(([, v]) => v.persist).sort((a, b) => b[1].ts - a[1].ts).slice(0, 300);
+      for (const [key, v] of items) entries[key] = { ts: v.ts, status: v.status, body: v.body };
+      fs.mkdirSync(userDataDir, { recursive: true });
+      const tmp = `${apiCacheFile}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ version: 1, entries }));
+      fs.renameSync(tmp, apiCacheFile);
+    } catch (e) {
+      /* ignore disk write failure */
+    }
+  }
+
+  function cacheKeyOf(route, params, cookieObj) {
+    // 只读缓存键：路由 + 参数 + 登录态摘要（不同账号的搜索结果/歌单可能不同，避免串号）
+    const authPart = cookieObj && (cookieObj.userid || cookieObj.token) ? `${cookieObj.userid || ''}:${cookieObj.token ? crypto.createHash('sha1').update(String(cookieObj.token)).digest('hex').slice(0, 8) : ''}` : 'guest';
+    return `${route}|${authPart}|${stableStringify(params || {})}`;
+  }
+
+  function readCache(key, cfg) {
+    if (!cfg) return null;
+    const entry = memCache.get(key);
+    if (!entry) return null;
+    const age = Date.now() - entry.ts;
+    if (age > cfg.ttl * STALE_FACTOR) {
+      memCache.delete(key);
+      return null;
+    }
+    if (age <= cfg.ttl) return { entry, stale: false };
+    return { entry, stale: true };
+  }
+
+  function writeCache(key, res, cfg) {
+    if (!cfg) return;
+    const body = res && res.body;
+    if (!body || typeof body !== 'object') return;
+    const bizErr = Number(body.error_code ?? body.err_code ?? 0);
+    if (res.status !== 200 || bizErr) return;
+    memCache.set(key, { ts: Date.now(), status: res.status, body, persist: Boolean(cfg.persist) });
+    if (memCache.size > 400) {
+      // 淘汰最旧的非持久条目，再淘汰最旧条目
+      const sorted = [...memCache.entries()].sort((a, b) => Number(a[1].persist) - Number(b[1].persist) || a[1].ts - b[1].ts);
+      for (let i = 0; i < sorted.length && memCache.size > 300; i++) memCache.delete(sorted[i][0]);
+    }
+    if (cfg.persist) saveApiCacheSoon();
+  }
+
+  function withTimeout(promise, ms, label) {
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new Error(`upstream timeout after ${ms}ms (${label})`);
+        err.code = 'ETIMEDOUT';
+        err.isTimeout = true;
+        reject(err);
+      }, ms);
+      if (timer.unref) timer.unref();
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  }
+
+  function isRetryableError(err) {
+    if (!err) return false;
+    if (err.isTimeout || err.code === 'ETIMEDOUT' || err.code === 'ECONNRESET' || err.code === 'ECONNABORTED' || err.code === 'ENOTFOUND' || err.code === 'EAI_AGAIN' || err.code === 'EPIPE') return true;
+    const status = Number(err.status || (err.response && err.response.status) || 0);
+    return status >= 500;
+  }
+
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
   async function rawCall(route, params, cookieObj) {
     const mod = loadModule(route);
     if (!mod) return { status: 404, body: { status: 0, error_code: 404, msg: `Route not found: ${route}` }, cookies: {} };
-    try {
-      const res = await mod({ ...params, cookie: cookieObj }, useAxios);
-      return {
-        status: res.status || 200,
-        body: res.body,
-        cookies: parseCookieArray(res.cookie),
-        headers: res.headers || {},
-      };
-    } catch (err) {
-      if (err && typeof err === 'object' && ('body' in err || 'status' in err)) {
-        return {
-          status: err.status || 502,
-          body: err.body || { status: 0, error_code: 502, msg: err.message || 'request failed' },
-          cookies: parseCookieArray(err.cookie),
-          headers: err.headers || {},
+    const maxAttempts = RETRY_DELAYS.length + 1;
+    let lastErr = null;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const res = await withTimeout(Promise.resolve(mod({ ...params, cookie: cookieObj }, useAxios)), CALL_TIMEOUT_MS, route);
+        const out = {
+          status: res.status || 200,
+          body: res.body,
+          cookies: parseCookieArray(res.cookie),
+          headers: res.headers || {},
         };
+        // 上游 5xx 时退避重试，仍失败则返回最后一次结果
+        if (out.status >= 500 && attempt < RETRY_DELAYS.length) {
+          await delay(RETRY_DELAYS[attempt]);
+          continue;
+        }
+        return out;
+      } catch (err) {
+        lastErr = err;
+        const structured = err && typeof err === 'object' && ('body' in err || 'status' in err);
+        const status = Number(err.status || (err.response && err.response.status) || 0);
+        const retryable = structured ? status >= 500 : isRetryableError(err) || !err;
+        if (attempt < RETRY_DELAYS.length && retryable) {
+          await delay(RETRY_DELAYS[attempt]);
+          continue;
+        }
+        if (structured) {
+          return {
+            status: status || 502,
+            body: err.body || { status: 0, error_code: 502, msg: err.message || 'request failed' },
+            cookies: parseCookieArray(err.cookie),
+            headers: err.headers || {},
+          };
+        }
+        return { status: 502, body: { status: 0, error_code: 502, msg: err && err.message ? err.message : String(err) }, cookies: {} };
       }
-      return { status: 502, body: { status: 0, error_code: 502, msg: err && err.message ? err.message : String(err) }, cookies: {} };
     }
+    return { status: 502, body: { status: 0, error_code: 502, msg: lastErr && lastErr.message ? lastErr.message : 'request failed' }, cookies: {} };
   }
 
   async function ensureReady() {
     if (!readyPromise) {
       readyPromise = (async () => {
+        loadApiCache();
         device = loadOrCreateDevice();
         process.env.KUGOU_API_GUID = device.guid;
         process.env.KUGOU_API_MID = device.mid;
@@ -175,33 +350,124 @@ function createBridge({ serverRoot, userDataDir }) {
     return readyPromise;
   }
 
+  /** 参数净化：去掉原型污染键、限制字符串 / 数组长度与嵌套深度，避免异常参数打穿上游 */
+  function sanitizeParams(input, depth = 0) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+    if (depth > 4) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(input)) {
+      if (!k || k.length > 64 || k === '__proto__' || k === 'prototype' || k === 'constructor') continue;
+      if (v == null) continue;
+      if (typeof v === 'string') {
+        if (v.length > 4000) continue;
+        out[k] = v;
+      } else if (typeof v === 'number' || typeof v === 'boolean') {
+        out[k] = v;
+      } else if (Array.isArray(v)) {
+        out[k] = v
+          .slice(0, 100)
+          .filter((x) => ['string', 'number', 'boolean'].includes(typeof x))
+          .map((x) => (typeof x === 'string' ? x.slice(0, 500) : x));
+      } else if (typeof v === 'object') {
+        out[k] = sanitizeParams(v, depth + 1);
+      }
+    }
+    return out;
+  }
+
   async function invoke(route, params = {}, userCookie = {}) {
     await ensureReady();
-    const routePath = route.startsWith('/') ? route : `/${route}`;
-    const cookie = { ...deviceCookie(), ...(userCookie || {}) };
-    const cleanParams = { ...params };
+    const routePath = String(route || '').startsWith('/') ? String(route) : `/${String(route || '')}`;
+    // 接口路径白名单校验：只允许字母数字、下划线、横线与单级路径，禁止 .. 与查询串注入
+    if (!/^\/[A-Za-z0-9_\-/]+$/.test(routePath) || routePath.includes('..') || routePath.length > 120) {
+      return { status: 400, body: { status: 0, error_code: 400, msg: 'invalid route' }, cookies: {} };
+    }
+    const cookie = { ...deviceCookie(), ...(userCookie && typeof userCookie === 'object' ? userCookie : {}) };
+    const cleanParams = sanitizeParams(params);
     delete cleanParams.cookie;
     if (cookie.dfid) cleanParams.dfid = cleanParams.dfid || cookie.dfid;
 
-    if (routePath === '/song/url') return resolveSongUrl(cleanParams, cookie);
-    if (routePath === '/lyric') return resolveLyric(cleanParams, cookie);
+    // 同参数（含登录态）请求合并 + 只读接口 SWR 缓存 + 按路由统计
+    const fn = async () => {
+      const started = Date.now();
+      const s = statsFor(routePath);
+      s.calls += 1;
+      s.lastAt = started;
+      try {
+        if (routePath === '/song/url') return await resolveSongUrl(cleanParams, cookie);
+        if (routePath === '/lyric') return await resolveLyric(cleanParams, cookie);
+        return await rawCall(routePath, cleanParams, cookie);
+      } finally {
+        const ms = Date.now() - started;
+        s.totalMs += ms;
+        if (ms > s.maxMs) s.maxMs = ms;
+      }
+    };
 
-    const res = await rawCall(routePath, cleanParams, cookie);
-    return res;
+    const cfg = ROUTE_CACHE.get(routePath) || null;
+    const key = cacheKeyOf(routePath, cleanParams, cookie);
+    const cached = readCache(key, cfg);
+    const s = statsFor(routePath);
+    if (cached) {
+      const hitResult = { status: cached.entry.status, body: cached.entry.body, cookies: {} };
+      if (!cached.stale) {
+        s.cacheHits += 1;
+        return hitResult;
+      }
+      // stale-while-revalidate：先返回旧数据兜底，同时后台刷新
+      s.staleHits += 1;
+      if (!inflight.has(key)) {
+        const refresh = fn()
+          .then((res) => {
+            writeCache(key, res, cfg);
+            if (res.status !== 200) s.failures += 1;
+            return res;
+          })
+          .catch(() => undefined)
+          .finally(() => inflight.delete(key));
+        inflight.set(key, refresh);
+      }
+      return hitResult;
+    }
+
+    // 同一请求正在进行时直接复用，避免页面多个组件同时穿透上游
+    if (inflight.has(key)) return inflight.get(key);
+
+    const run = fn()
+      .then((res) => {
+        if (res.status !== 200) {
+          s.failures += 1;
+          s.lastError = String((res.body && (res.body.msg || res.body.message || res.body.error)) || `HTTP ${res.status}`).slice(0, 160);
+        }
+        writeCache(key, res, cfg);
+        return res;
+      })
+      .finally(() => {
+        if (inflight.get(key) === run) inflight.delete(key);
+      });
+    inflight.set(key, run);
+    return run;
   }
 
   // ---------- Playback URL ----------
+  // 登录凭证缓存：成功校验 70 秒内复用；校验失败短暂缓存 10 秒，避免凭证失效时每个请求都打一次 /user/verify
+  const AUTH_TTL_MS = 70 * 1000;
+  const AUTH_FAIL_TTL_MS = 10 * 1000;
   const authCache = new Map(); // token -> { auth, ts }
 
   async function getAuth(cookie) {
     const key = `${cookie.userid || ''}:${cookie.token || ''}`;
     const cached = authCache.get(key);
-    if (cached && Date.now() - cached.ts < 70 * 1000) return cached.auth;
+    if (cached && Date.now() - cached.ts < (cached.auth ? AUTH_TTL_MS : AUTH_FAIL_TTL_MS)) return cached.auth;
     const verify = await rawCall('/user/verify', {}, cookie);
     const auth = verify.body && verify.body.data && verify.body.data.auth;
+    authCache.set(key, { auth: auth || '', ts: Date.now() });
     if (auth) {
-      authCache.set(key, { auth, ts: Date.now() });
       if (verify.cookies && verify.cookies.auth) cookie.auth = verify.cookies.auth;
+    }
+    if (authCache.size > 64) {
+      const oldest = [...authCache.entries()].sort((a, b) => a[1].ts - b[1].ts).slice(0, authCache.size - 64);
+      for (const [k] of oldest) authCache.delete(k);
     }
     return auth || '';
   }
@@ -599,6 +865,32 @@ function createBridge({ serverRoot, userDataDir }) {
     invoke,
     randomId,
     getDevice: () => ({ ...device }),
+    getStats: () => {
+      const now = Date.now();
+      const routes = [...stats.entries()].map(([route, s]) => ({
+        route,
+        calls: s.calls,
+        failures: s.failures,
+        cacheHits: s.cacheHits,
+        staleHits: s.staleHits,
+        avgMs: s.calls ? Math.round(s.totalMs / s.calls) : 0,
+        maxMs: s.maxMs,
+        lastError: s.lastError || undefined,
+        lastAt: s.lastAt || undefined,
+      }));
+      routes.sort((a, b) => b.calls - a.calls);
+      return {
+        uptimeMs: now - (bridgeStartedAt || now),
+        cacheEntries: memCache.size,
+        inflight: inflight.size,
+        routes,
+      };
+    },
+    clearCache: () => {
+      memCache.clear();
+      saveApiCacheNow();
+      return true;
+    },
   };
 }
 

@@ -72,6 +72,8 @@ interface CollectionViewProps {
   onUploadCloud?: () => void;
   /** 三个点菜单里的「音乐画报模式」：用当前歌单的封面拼成整屏画报 */
   onOpenPosterWall?: () => void;
+  /** 三个点菜单里的「下载当前列表」：把当前歌单的在线歌曲加入批量下载队列 */
+  onDownloadAll?: () => void;
 }
 
 const KIND_LABEL: Record<CollectionRef['kind'], string> = {
@@ -162,6 +164,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
   onViewArtistAlbums,
   onUploadCloud,
   onOpenPosterWall,
+  onDownloadAll,
 }) => {
   const Icon = KIND_ICON[collection.kind];
   useDockTitle(collection.title, Icon, KIND_BG[collection.kind]);
@@ -287,6 +290,16 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
         onClick: onUploadCloud,
       });
     }
+    if (onDownloadAll && collection.kind !== 'localmusic' && collection.kind !== 'downloads') {
+      items.push({
+        key: 'download-all',
+        label: '下载当前列表',
+        icon: <Download className="w-[15px] h-[15px]" />,
+        hint: songs.length ? `${songs.length} 首` : undefined,
+        disabled: !songs.length,
+        onClick: onDownloadAll,
+      });
+    }
     if (isArtist) {
       if (onToggleArtistFollow) {
         items.push({
@@ -330,7 +343,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
       key: 'sort-default',
       label: '默认',
       icon: sortField === 'default' ? <Check className="w-[15px] h-[15px] text-[#ff6b80]" /> : <Clock className="w-[15px] h-[15px]" />,
-      separatorBefore: canSave || isArtist || canUploadCloud || Boolean(onOpenPosterWall),
+      separatorBefore: canSave || isArtist || canUploadCloud || Boolean(onOpenPosterWall) || Boolean(onDownloadAll),
       sectionLabel: '排序',
       onClick: () => onSortFieldChange('default'),
     });
@@ -378,6 +391,7 @@ export const CollectionView: React.FC<CollectionViewProps> = ({
     onViewArtistAlbums,
     onUploadCloud,
     onOpenPosterWall,
+    onDownloadAll,
     songs.length,
   ]);
 

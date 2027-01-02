@@ -3,6 +3,16 @@
 基于 Electron + React + TypeScript 的第三方酷狗概念版播放器。
 近黑底 + 暗梅紫角落氛围背景、深色半透明圆角面板（侧栏 / 主内容 / 悬浮播放条）、三张「为你精选」大卡 + 标题叠字的横排推荐卡、逐字流光歌词。
 
+## 更新日志（v0.23.20）
+
+> v0.23.20 改动（**后端模块化 · 下载/本地音乐状态一致 · 前端做减法**）：
+> - **后端模块化重构**：`electron/main.cjs` 3324 → 636 行，按领域拆为 `windows/`（歌词/迷你/状态栏窗口）、`system/`（托盘/SMTC/任务栏）、`ipc/`（人声/云盘/酷狗/杂项/下载）、`lib/`（Range/CUE/窗口 bounds/文件工具）等独立模块；IPC 通道名逐一比对保持不变；
+> - **性能与健壮性**：本地音乐扫描异步化 + 缓存原子写；localmedia/kgmedia 音频改流式返回（不再整首读入内存）；人声缓存 40MB+ 改异步写盘 + 异步 LRU；接口桥接 api-cache 原子写、`/user/verify` 失败短缓存；
+> - **下载 ↔ 本地音乐状态一致**：下载完成主动触发静默重扫（600ms 防抖合并），不再依赖 Windows `fs.watch` 对新建/重命名事件的可靠性；
+> - **前端做减法**：删 `crossfade.ts` 三个零引用死函数（`fadeOut`/`fadeIn`/`setVolumeImmediate`）；`SongContextMenu` 复用通用 `ContextMenu` 删除约 70 行重复定位/焦点逻辑；`kugou.ts` 抽 `pickCover` 收敛 11 处封面字段重复样板；App.tsx 抽 `useAppTheme`/`viewTransition`/`lyricWrap`/`reorder` 纯逻辑模块；
+> - **工程质量**：新增 ESLint 9 + vitest 单测（前端 28 + 后端 22 例，总 63 passed）；`npm run check` 一条命令跑 tsc + eslint + vitest；
+> - 验证：`npm run check` 通过；预览验证歌词/迷你/状态栏窗口、下载联动、本地音乐 Range/HEAD 响应、右键菜单与封面加载均正常。
+
 ## 更新日志（v0.23.19）
 
 > v0.23.19 改动（**歌词点击跳句修复 · 人声分轨 GPU 加速**）：
@@ -113,7 +123,7 @@ npm run build
 > 图标 / 版本信息说明：若本机无法从 GitHub 下载 winCodeSign，可保持 `build.win.signAndEditExecutable: false`（否则 rcedit 步骤会报错退出）。
 > 需要让 exe 带上 Motif 图标与版本信息时，按以下步骤打包：
 > 1. `npx electron-builder --win --dir`
-> 2. 用 electron-builder 缓存里的 rcedit 写入图标与版本：`<缓存目录>\winCodeSign\<子目录>\rcedit-x64.exe release\win-unpacked\Motif.exe --set-icon build\icon.ico --set-version-string ProductName Motif --set-version-string FileDescription Motif --set-file-version 0.23.17 --set-product-version 0.23.17`
+> 2. 用 electron-builder 缓存里的 rcedit 写入图标与版本：`<缓存目录>\winCodeSign\<子目录>\rcedit-x64.exe release\win-unpacked\Motif.exe --set-icon build\icon.ico --set-version-string ProductName Motif --set-version-string FileDescription Motif --set-file-version 0.23.20 --set-product-version 0.23.20`
 > 3. `npx electron-builder --win --prepackaged release/win-unpacked`
 >
 > 图标源文件为 `build/icon.png`（1024×1024 的 Motify 图标），`build/icon.ico` 由它生成多尺寸（16–256）；侧栏 / 页头新图标位于 `desktop/src/assets/icons/`。

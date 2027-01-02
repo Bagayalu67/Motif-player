@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   kgInvoke: (route, params = {}, cookie = {}) => ipcRenderer.invoke('kg:invoke', { route, params, cookie }),
   getDevice: () => ipcRenderer.invoke('kg:device'),
+  kgStats: () => ipcRenderer.invoke('kg:stats'),
+  kgClearCache: () => ipcRenderer.invoke('kg:clear-cache'),
   openCaptcha: (appid) => ipcRenderer.invoke('kg:captcha', { appid }),
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
@@ -32,6 +34,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readLogs: (limit) => ipcRenderer.invoke('log:read', limit),
   toggleDesktopLyrics: () => ipcRenderer.invoke('lyrics-win:toggle'),
   getDesktopLyricsState: () => ipcRenderer.invoke('lyrics-win:get-state'),
+  sendPlayerState: (state) => ipcRenderer.send('player:state', state),
+  onPlayerCommand: (callback) => {
+    const listener = (_event, command) => callback(command);
+    ipcRenderer.on('player:command', listener);
+    return () => ipcRenderer.removeListener('player:command', listener);
+  },
   sendLyricsState: (state) => ipcRenderer.send('lyrics-win:state', state),
   onLyricsState: (callback) => {
     const listener = (_event, state) => callback(state);
@@ -122,6 +130,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   chooseDownloadFolder: (currentDir) => ipcRenderer.invoke('download:choose-folder', currentDir),
   showDownloadItem: (filePath) => ipcRenderer.invoke('download:show-item', filePath),
   scanLocalMusic: (payload) => ipcRenderer.invoke('localmusic:scan', payload),
+  onLocalMusicChanged: (callback) => {
+    const listener = (_event, payload) => callback(payload || {});
+    ipcRenderer.on('localmusic:changed', listener);
+    return () => ipcRenderer.removeListener('localmusic:changed', listener);
+  },
   chooseLocalMusicFolder: () => ipcRenderer.invoke('localmusic:choose-folder'),
   pickCloudUploadFiles: () => ipcRenderer.invoke('cloud:pick-files'),
   uploadCloudFile: (payload) => ipcRenderer.invoke('cloud:upload-file', payload),

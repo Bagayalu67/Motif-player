@@ -1,4 +1,3 @@
-import OpenCC from 'opencc-js';
 import { LyricLine } from '../types';
 
 /** 歌词字体地区：简体 / 台湾正体 / 香港繁体 / 澳门繁体 */
@@ -19,17 +18,43 @@ export const HANZI_SCRIPT_LABELS: Record<HanziScript, string> = {
 };
 
 type Converter = (text: string) => string;
+type OpenCcModule = { Converter: (opts: { from: string; to: string }) => Converter };
 
-// 转换器按需创建（不选繁体就完全不加载字典、不占启动时间），创建后复用
+// OpenCC 字典体积约 1 MB，默认不进主包：
+// 只有用户真的选了非简体时才动态加载 cn2t 模块（加载后缓存，后续同步复用）。
+let cn2t: OpenCcModule | null = null;
+let loadPromise: Promise<void> | null = null;
+
+/** 预加载 OpenCC 字典（可重复调用；sc 直接返回完成） */
+export function ensureHanziLoaded(script: HanziScript): Promise<void> {
+  if (script === 'sc' || cn2t) return Promise.resolve();
+  if (!loadPromise) {
+    loadPromise = import('opencc-js/cn2t')
+      .then((m) => {
+        const mod = (m && (m.default || m)) as unknown as OpenCcModule;
+        if (mod && typeof mod.Converter === 'function') cn2t = mod;
+      })
+      .catch(() => {
+        cn2t = null;
+        loadPromise = null;
+      });
+  }
+  return loadPromise;
+}
+
+export function isHanziLoaded(script: HanziScript): boolean {
+  return script === 'sc' || Boolean(cn2t);
+}
+
 const converters: Partial<Record<HanziScript, Converter>> = {};
 
 function getConverter(script: HanziScript): Converter | null {
-  if (script === 'sc') return null;
+  if (script === 'sc' || !cn2t) return null;
   let converter = converters[script];
   if (!converter) {
     // OpenCC 官方只有台湾（tw）、香港（hk）两套地区字库；澳门与香港同属港澳字形标准，共用 hk
     const to = script === 'tw' ? 'tw' : 'hk';
-    converter = OpenCC.Converter({ from: 'cn', to });
+    converter = cn2t.Converter({ from: 'cn', to });
     converters[script] = converter;
   }
   return converter || null;
@@ -48,6 +73,7 @@ export function toHanziScript(text: string, script: HanziScript): string {
 /**
  * 按所选字体地区转换整首歌词（正文、翻译与逐字时间轴里的字都一起转换，
  * 保证逐字时间轴与整行文本仍然对齐）。sc 或空列表直接返回原数组。
+ * 字典尚未加载时先返回原文，加载完成后由 `ensureHanziLoaded` 的 Promise 触发重新计算。
  */
 export function convertLyricLines(lines: LyricLine[], script: HanziScript): LyricLine[] {
   if (script === 'sc' || !lines.length) return lines;

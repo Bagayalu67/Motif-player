@@ -405,10 +405,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                 ))}
               </div>
             ) : followedArtists.length === 0 ? (
-              <div className="lg-soft rounded-[22px] px-6 py-7 flex items-center gap-3 text-[13px] text-white/45">
-                <UserRound className="w-4 h-4 text-white/35" />
-                还没有关注的艺人，在酷狗概念版关注喜欢的歌手后会显示在这里。
-              </div>
+              <EmptyState icon={UserRound} title="还没有关注的艺人" desc="在酷狗概念版关注喜欢的歌手后，会显示在这里。" />
             ) : (
               <div className="flex gap-5 overflow-x-auto no-scrollbar pb-1">
                 {followedArtists.map((a) => (

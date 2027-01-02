@@ -1,5 +1,27 @@
 # 更新日志
 
+## v0.23.20
+
+### 重构
+- **后端模块化**：`electron/main.cjs` 3324 → 636 行，按领域拆为 `windows/`（歌词 / 迷你 / 状态栏窗口）、`system/`（托盘 / SMTC / 任务栏）、`ipc/`（人声 / 云盘 / 酷狗 / 杂项 / 下载）、`lib/`（Range / CUE / 窗口 bounds / 文件工具）等独立模块；IPC 通道名逐一比对保持不变。
+
+### 性能与健壮性
+- 本地音乐扫描异步化 + 缓存 tmp+rename 原子写；localmedia / kgmedia 音频改流式返回，不再整首读入内存；人声缓存 40MB+ 改异步写盘 + 异步 LRU；接口桥接 api-cache 原子写、`/user/verify` 失败短缓存 10s。
+- 下载完成主动触发本地音乐静默重扫（600ms 防抖合并），不再依赖 Windows `fs.watch` 对新建 / 重命名事件的可靠性。
+
+### 代码清理（做减法）
+- 删 `crossfade.ts` 三个零引用死函数（`fadeOut` / `fadeIn` / `setVolumeImmediate`），`applyVolume` / `currentVolume` 改为模块私有。
+- `SongContextMenu` 复用通用 `ContextMenu`，删除约 70 行重复的定位 / 绕边 / 焦点 / 退场逻辑。
+- `kugou.ts` 抽 `pickCover`，收敛 11 处封面字段重复样板。
+- App.tsx 抽 `useAppTheme` / `viewTransition` / `lyricWrap` / `reorder` 纯逻辑模块，统一空状态写法。
+
+### 工程质量
+- 新增 ESLint 9 flat config + vitest 单测（前端 28 + 后端 22 例，共 63 passed）；`npm run check` 一条命令跑 tsc + eslint + vitest。
+
+### 安装
+- 安装版：`Motify.Setup.0.23.20.exe`
+- 便携版：`Motify.0.23.20.exe`
+
 ## v0.23.19
 
 ### 修复

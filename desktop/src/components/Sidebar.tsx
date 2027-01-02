@@ -31,6 +31,7 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { NavPage, SidebarPlaylist, UserProfile } from '../types';
+import { moveByGap } from '../utils/reorder';
 import { AlbumArt } from './AlbumArt';
 import icoApp from '../assets/icons/app.png';
 import icoFav from '../assets/icons/fav.png';
@@ -196,17 +197,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [builtinDropIndex, setBuiltinDropIndex] = useState<number | null>(null);
   const builtinListRef = useRef<HTMLDivElement | null>(null);
   /** 把 from 位置的项插入到 gap 间隙（0 = 最前，length = 最后），后续项顺延而不是相邻互换 */
-  const moveByGap = <T,>(list: T[], from: number, gap: number): T[] => {
-    if (from < 0 || from >= list.length) return list;
-    let to = gap;
-    if (from < to) to -= 1;
-    to = Math.max(0, Math.min(list.length - 1, to));
-    if (to === from) return list;
-    const next = [...list];
-    const [moved] = next.splice(from, 1);
-    next.splice(to, 0, moved);
-    return next;
-  };
   const playlistMap = React.useMemo(() => new Map(listPlaylists.map((p) => [p.id, p])), [listPlaylists]);
   const orderedPlaylists = React.useMemo(() => {
     if (!sortIds) return listPlaylists;

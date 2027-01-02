@@ -55,6 +55,12 @@ function firstString(...values: unknown[]) {
   return '';
 }
 
+/** 从多个封面字段里取第一个有效值并修复为 https 图片地址（简化 `fixImageUrl(it.a || it.b || it.c)` 样板） */
+function pickCover(size: number, ...fields: unknown[]): string | undefined {
+  const raw = firstString(...fields);
+  return raw ? fixImageUrl(raw, size) : undefined;
+}
+
 /** 取第一个有效 ID（数组则取首项），0 / 空串视为无效 */
 function firstId(...values: unknown[]) {
   for (let v of values) {
@@ -283,7 +289,7 @@ export async function searchArtists(
     if (Number(it?.IsReal) !== 1) continue;
     const id = it?.AuthorId ?? it?.authorid ?? it?.singerid;
     const name = cleanText(it?.AuthorName || it?.author_name || it?.singername || '');
-    const avatar = fixImageUrl(it?.Avatar || it?.avatar || it?.singermid, 240);
+    const avatar = pickCover(240, it?.Avatar, it?.avatar, it?.singermid);
     if (id === undefined || id === null || !name || !avatar) continue;
     const key = String(id);
     if (seen.has(key)) continue;
@@ -318,7 +324,7 @@ export async function searchAlbums(keyword: string, page = 1, pagesize = 30): Pr
       id: key,
       name,
       artist: cleanText(it?.singer || it?.author_name || '') || '未知歌手',
-      coverUrl: fixImageUrl(it?.img || it?.cover || it?.sizable_cover, 400),
+      coverUrl: pickCover(400, it?.img, it?.cover, it?.sizable_cover),
       publishDate: cleanText(it?.publish_time || it?.publish_date || '') || undefined,
       songCount: Number(it?.songcount || it?.song_count || 0) || undefined,
       artistId: sid !== undefined && sid !== null && String(sid) !== '0' ? String(sid) : undefined,
@@ -385,7 +391,7 @@ export async function fetchTopPlaylists(page = 1, pagesize = 12): Promise<Playli
   return (Array.isArray(list) ? list : []).map((it: any) => ({
     id: String(it.global_collection_id || it.specialid || it.pic),
     title: cleanText(it.specialname || it.show || '推荐歌单'),
-    coverUrl: fixImageUrl(it.flexible_cover || it.imgurl || it.pic),
+    coverUrl: pickCover(400, it.flexible_cover, it.imgurl, it.pic),
     creator: cleanText(it.nickname) || '酷狗音乐',
     count: Number(it.songcount || it.percount || 0) || undefined,
     playCount: Number(it.play_count || it.collectcount || 0) || undefined,
@@ -404,7 +410,7 @@ export async function fetchRanks(): Promise<RankRef[]> {
       rankid: it.rankid ?? it.id,
       rankCid: it.rank_cid,
       title: cleanText(it.rankname || '排行榜'),
-      coverUrl: fixImageUrl(it.album_img_9 || it.imgurl || it.img_9 || it.sizable_cover, 400),
+      coverUrl: pickCover(400, it.album_img_9, it.imgurl, it.img_9, it.sizable_cover),
       description: cleanText(it.intro) || undefined,
     }))
     .slice(0, 12);
@@ -687,7 +693,7 @@ export async function fetchUserPlaylists(): Promise<Playlist[]> {
       return {
         id: String(gid),
         title: cleanText(it.list_name || it.name || it.specialname || it.title || '未命名歌单'),
-        coverUrl: fixImageUrl(it.list_icon || it.list_cover || it.list_pic || it.pic || it.imgurl || it.cover || it.img, 300),
+        coverUrl: pickCover(300, it.list_icon, it.list_cover, it.list_pic, it.pic, it.imgurl, it.cover, it.img),
         creator: cleanText(it.list_create_username || it.nickname || it.username) || undefined,
         count: Number(it.song_count ?? it.total ?? it.count ?? 0) || undefined,
         description: cleanText(it.intro || it.description) || undefined,
@@ -859,7 +865,7 @@ export async function fetchArtistDetail(id: number | string): Promise<ArtistInfo
   return {
     id: String(d.author_id || id),
     name: cleanText(d.author_name || '艺人'),
-    avatar: fixImageUrl(d.sizable_avatar || d.avatar, 400),
+    avatar: pickCover(400, d.sizable_avatar, d.avatar),
     description: cleanText(introRaw) || undefined,
     songCount: Number(d.song_count ?? d.audio_count ?? 0) || undefined,
     albumCount: Number(d.album_count ?? 0) || undefined,
@@ -928,7 +934,7 @@ export async function fetchArtistAlbums(
     albums.push({
       id,
       name: cleanText(it?.album_name || it?.name || '专辑'),
-      coverUrl: fixImageUrl(it?.sizable_cover || it?.cover || it?.album_cover || it?.imgurl, 400),
+      coverUrl: pickCover(400, it?.sizable_cover, it?.cover, it?.album_cover, it?.imgurl),
       publishDate: cleanText(it?.publish_date || it?.publish_time || '') || undefined,
       songCount: count > 0 ? count : undefined,
     });
@@ -963,7 +969,7 @@ export async function fetchAlbumDetail(id: number | string): Promise<AlbumInfo> 
   return {
     id: String(item?.album_id || id),
     name: cleanText(item?.album_name || '专辑'),
-    coverUrl: fixImageUrl(item?.sizable_cover || item?.cover, 400),
+    coverUrl: pickCover(400, item?.sizable_cover, item?.cover),
     artist: cleanText(item?.author_name) || authorText || '未知歌手',
     artistId: artistId !== undefined && artistId !== null && artistId !== '' ? artistId : undefined,
     description: cleanText(item?.intro) || undefined,
@@ -1304,7 +1310,7 @@ function mapStyleListItem(it: any): StyleBoxItem | null {
     id,
     title: cleanText(it?.label_name || '曲风盲盒'),
     desc: cleanText(it?.label_desc) || undefined,
-    coverUrl: fixImageUrl(it?.top_cover_pic || it?.cover_pic, 600),
+    coverUrl: pickCover(600, it?.top_cover_pic, it?.cover_pic),
     songs,
   };
 }
@@ -1488,7 +1494,7 @@ export async function fetchFollowedArtists(): Promise<FollowedArtist[]> {
     out.push({
       id: `singer-${singerId}`,
       name,
-      avatar: fixImageUrl(it.pic || it.avatar || it.sizable_avatar, 240),
+      avatar: pickCover(240, it.pic, it.avatar, it.sizable_avatar),
       singerId,
     });
   }
@@ -1550,7 +1556,7 @@ export async function fetchTogetherPlaylists(batch = 0, pagesize = 10): Promise<
       out.push({
         id,
         title,
-        coverUrl: fixImageUrl(it?.img || it?.imgurl || it?.flexible_cover, 400),
+        coverUrl: pickCover(400, it?.img, it?.imgurl, it?.flexible_cover),
         creator: cleanText(it?.nickname || '') || '酷狗歌单',
         count: Number(it?.song_count || it?.songcount || 0) || undefined,
         playCount: Number(it?.total_play_count || it?.play_count || 0) || undefined,

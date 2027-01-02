@@ -60,6 +60,11 @@ export interface Song {
   cloudName?: string;
   /** 云盘文件 ID（删除云盘歌曲时传给云盘删除接口） */
   cloudFileId?: number | string;
+  /** 响度标签（ReplayGain / R128）：当前曲目的响度补偿 dB，用于响度均衡 */
+  replayGainDb?: number;
+  /** CUE 分轨：在整轨镜像文件中的起止秒数（相对音频文件本身） */
+  cueStart?: number;
+  cueEnd?: number;
   /** 本地音乐：磁盘音频文件绝对路径（走 localmedia 协议直接播放，不请求酷狗接口） */
   localFile?: string;
 }
@@ -166,6 +171,11 @@ export interface LocalMusicTrack {
   duration: number;
   coverFile?: string;
   size?: number;
+  /** 文件里的响度标签（ReplayGain / R128）dB，用于响度均衡 */
+  replayGainDb?: number;
+  /** CUE 分轨：虚拟曲目在同音频文件中的起止秒数 */
+  cueStart?: number;
+  cueEnd?: number;
 }
 
 /** 关注的艺人新发布的专辑（由本地基线比对得到，保存在本机） */
@@ -256,6 +266,23 @@ export interface ElectronAPI {
   onFullscreenChanged: (callback: (isFullscreen: boolean) => void) => () => void;
   kgInvoke: (route: string, params?: Record<string, any>, cookie?: Record<string, string>) => Promise<ApiResult>;
   getDevice: () => Promise<Record<string, string>>;
+  kgStats?: () => Promise<{
+    uptimeMs: number;
+    cacheEntries: number;
+    inflight: number;
+    routes: Array<{
+      route: string;
+      calls: number;
+      failures: number;
+      cacheHits: number;
+      staleHits: number;
+      avgMs: number;
+      maxMs: number;
+      lastError?: string;
+      lastAt?: number;
+    }>;
+  }>;
+  kgClearCache?: () => Promise<boolean>;
   openCaptcha: (appid: string) => Promise<CaptchaResult>;
   openExternal: (url: string) => void;
   copyText: (text: string) => Promise<boolean>;
@@ -283,6 +310,8 @@ export interface ElectronAPI {
   onMiniState: (callback: (state: MiniPlayerState) => void) => () => void;
   sendMiniCommand: (command: string) => void;
   onMiniCommand: (callback: (command: string) => void) => () => void;
+  sendPlayerState?: (state: { hasTrack: boolean; playing: boolean; liked: boolean }) => void;
+  onPlayerCommand?: (callback: (command: string) => void) => () => void;
   onMiniPlayerClosed: (callback: () => void) => () => void;
   toggleTaskbarLyrics: () => Promise<boolean>;
   getTaskbarLyricsState: () => Promise<{ open: boolean; state: TaskbarLyricsState | null }>;
@@ -311,7 +340,14 @@ export interface ElectronAPI {
     dataUrl: string;
     defaultName?: string;
   }) => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;
-  downloadSong: (payload: { id: string; url: string; fileName: string; dir?: string }) => Promise<{ ok: boolean; path?: string; error?: string; bytes?: number }>;
+  downloadSong: (payload: {
+    id: string;
+    url: string;
+    fileName: string;
+    dir?: string;
+    /** 下载完成后写入的标签与内嵌封面（仅 MP3 生效） */
+    meta?: { title?: string; artist?: string; album?: string; coverUrl?: string };
+  }) => Promise<{ ok: boolean; path?: string; error?: string; bytes?: number }>;
   onDownloadProgress: (
     callback: (info: { id: string; received?: number; total?: number; done?: boolean; path?: string; error?: string }) => void
   ) => () => void;
@@ -319,6 +355,7 @@ export interface ElectronAPI {
   getDownloadFolder: (dir?: string) => Promise<string>;
   chooseDownloadFolder: (currentDir?: string) => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;
   showDownloadItem: (filePath: string) => Promise<boolean>;
+  onLocalMusicChanged?: (callback: (payload: { dir?: string }) => void) => () => void;
   scanLocalMusic: (payload?: {
     folders?: string[];
     downloadDir?: string;
